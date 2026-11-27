@@ -33,8 +33,8 @@ a complete and consistent picture of the queue. Gridline keeps the history.
   | `spen` | SP Energy Networks Embedded Capacity Register, over 1 MW | monthly, needs `SPEN_API_KEY` |
   | `enwl` | SP Electricity North West Embedded Capacity Register, 1 MW and above | monthly, needs `ENWL_API_KEY` |
 
-  The last three need a free account on each network's data portal. Put the API key in the named
-  environment variable (a repository secret for the daily Action); without it the source is
+  The last three need a free account on each network's data portal. Put the API key in `.env`
+  or the named environment variable (a repository secret for the daily Action); without it the source is
   skipped with a notice. NGED is deferred: its register's licence doesn't clearly allow
   redistribution.
 - **Turns the differences between releases into typed events**: a project added or withdrawn, a

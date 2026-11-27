@@ -412,6 +412,15 @@ def test_key_gated_sources(tmp_path, monkeypatch):
     assert {h["Authorization"] for _, h in calls} == {"Apikey secret-123"}
     assert "secret-123" not in gridline.manifest("ukpn")["source"][0]
 
+    # a key in ./.env counts and beats the environment; a commented-out one doesn't
+    calls.clear()
+    Path(".env").write_text('# UKPN_API_KEY=old\nexport UKPN_API_KEY="from-file"\n')
+    gridline.fetch(["ukpn"], force=True)
+    assert {h["Authorization"] for _, h in calls} == {"Apikey from-file"}
+    monkeypatch.delenv("UKPN_API_KEY")
+    Path(".env").write_text("# UKPN_API_KEY=old\n")
+    assert gridline.secret("UKPN_API_KEY") is None
+
 
 def test_gsp_renamed_by_the_register_keeps_the_key():
     # SSEN switched from GSP codes to names in Oct 2023

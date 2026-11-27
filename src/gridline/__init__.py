@@ -483,19 +483,16 @@ def ckan(api: str, pattern: str) -> list[tuple[str, date]]:
 
 
 def apikey(env: str | None) -> dict:
-    """Opendatasoft auth header from an env var (a repository secret in the Action)."""
-    return (
-        {"Authorization": f"Apikey {os.environ[env]}"}
-        if os.environ.get(env or "")
-        else {}
-    )
+    """Opendatasoft auth header from ./.env or an env var (a repository secret in the Action)."""
+    key = env and secret(env)
+    return {"Authorization": f"Apikey {key}"} if key else {}
 
 
 def opendatasoft(dataset: str, key: str | None = None) -> list[tuple[str, date]]:
     """The dataset's whole-table CSV export, dated by its last data change. A portal that
     wants a login answers with the header only, which archive() refuses as 0 rows.
     With `key` (an env var name) unset, the source is skipped with a notice."""
-    if key and not os.environ.get(key):
+    if key and not secret(key):
         print(f"skip {dataset}: set {key} to fetch it")
         return []
     meta = json.loads(http(dataset, apikey(key)))["metas"]["default"]
@@ -608,7 +605,7 @@ def check(today: date | None = None, sources: list[str] | None = None) -> None:
     stale = []
     for name in sources or SOURCES:
         key = SOURCES[name].get("key")
-        if key and not os.environ.get(key):
+        if key and not secret(key):
             print(f"{name}: not checked, {key} is not set")
             continue
         snaps = manifest(name)
@@ -1411,6 +1408,17 @@ def jev_request(t: dict, e: dict) -> str:
         sort_keys=True,
         default=str,
     )
+
+
+def secret(name: str) -> str | None:
+    """An API key from ./.env, else the environment. Never printed or logged."""
+    env = Path(".env")
+    if env.exists():
+        for line in env.read_text(encoding="utf-8-sig").splitlines():
+            key, sep, value = line.strip().removeprefix("export ").partition("=")
+            if sep and key.strip() == name and value.strip().strip("'\""):
+                return value.strip().strip("'\"")
+    return os.environ.get(name) or None
 
 
 def read_answers() -> dict[str, dict]:
