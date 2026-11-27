@@ -43,3 +43,6 @@ export async function registers(): Promise<
     count: rs.length,
   }));
 }
+
+/** How many projects Gridline tracks. */
+export const projectCount = async () => (await load<unknown[]>("projects")).length;

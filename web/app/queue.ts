@@ -82,9 +82,3 @@ export const pick = (rows: Row[], month: string, view: View) =>
 
 /** Gates in the order the bar draws them. */
 export const GATES = ["2", "1", "blank", "regional"] as const;
-export const GATE_LABEL: Record<string, string> = {
-  "2": "Gate 2",
-  "1": "Gate 1",
-  blank: "No gate yet",
-  regional: "Regional list (no gates)",
-};

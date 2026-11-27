@@ -30,17 +30,17 @@ export function QueueMap({
       className="map"
       viewBox={`0 0 ${shapes.width} ${shapes.height}`}
       role="group"
-      aria-label={`Map of GB, ${view}: select an area for its figures`}
+      aria-label="Map of Great Britain. Select an area to see its projects."
     >
       <defs>
-        <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse">
-          <path d="M0 8L8 0" stroke="var(--ink)" strokeWidth="1.2" opacity="0.45" />
+        <pattern id="hatch" width="6" height="6" patternUnits="userSpaceOnUse">
+          <path d="M0 6L6 0" stroke="var(--map-hatch)" strokeWidth="1.3" />
         </pattern>
       </defs>
       {[...paths].map(([area, d]) => {
         const t = byArea.get(area);
         const label = t
-          ? `${area}: ${gwRange(t.low, t.high)} GW${t.partial ? ", partial" : ""}`
+          ? `${area}: ${gwRange(t.low, t.high)} GW${t.partial ? ", list incomplete" : ""}`
           : `${area}: no projects listed`;
         const choose = () => onSelect(area);
         return (
@@ -60,7 +60,7 @@ export function QueueMap({
             }}
           >
             <title>{label}</title>
-            <path d={d} className="fill" fillOpacity={t ? 0.1 + 0.85 * Math.min(t.high / max, 1) : 0} />
+            <path d={d} fill={t ? shade(t.high / max) : "var(--map-empty)"} />
             {t?.partial && <path d={d} fill="url(#hatch)" />}
             <path d={d} className="edge" />
           </g>
@@ -68,4 +68,10 @@ export function QueueMap({
       })}
     </svg>
   );
+}
+
+/** 0..1 -> the light end of the accent ramp to the full accent. */
+function shade(f: number) {
+  const k = Math.round(Math.max(0, Math.min(1, f)) * 85 + 15);
+  return `color-mix(in oklab, var(--accent) ${k}%, var(--map-empty))`;
 }

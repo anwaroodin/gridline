@@ -67,5 +67,7 @@ export const BOUNDARIES = {
     "Map boundaries supported by National Energy SO Open Data, under the NESO Open Data Licence",
 };
 
-// The regional registers Gridline doesn't hold yet, so every total says it is partial
-export const MISSING = ["National Grid Electricity Distribution (NGED)"];
+// The regional registers Gridline doesn't hold yet, so totals for their areas are partial
+export const MISSING = [
+  { name: "National Grid Electricity Distribution (NGED)", area: "the Midlands, South Wales and the South West" },
+];

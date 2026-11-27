@@ -17,7 +17,7 @@ export async function loader() {
 
 export default function Method({ loaderData }: Route.ComponentProps) {
   return (
-    <>
+    <div className="page">
       <h1>Data and method</h1>
       <p>
         Gridline reads GB's public grid connection registers, keeps every release, and links
@@ -55,7 +55,10 @@ export default function Method({ loaderData }: Route.ComponentProps) {
           </tbody>
         </table>
       </div>
-      <p>Not held yet: {MISSING.join(", ")}. Totals for their areas are partial.</p>
+      <p>
+        Not held yet: {MISSING.map((m) => `${m.name}, covering ${m.area}`).join("; ")}. Totals for
+        those areas are partial.
+      </p>
 
       <h2>How the queue is counted once</h2>
       <ol>
@@ -75,7 +78,7 @@ export default function Method({ loaderData }: Route.ComponentProps) {
         </li>
       </ol>
       <p>
-        <strong>Connects to</strong> splits the queue in two: the national grid (a TEC
+        The <strong>Local networks / National grid</strong> switch splits the queue in two: the national grid (a TEC
         project connected straight to transmission) and local networks (everything on a
         regional network, including TEC's embedded projects). Areas are compared on the same
         level.
@@ -91,6 +94,6 @@ export default function Method({ loaderData }: Route.ComponentProps) {
           the web.
         </li>
       </ul>
-    </>
+    </div>
   );
 }
