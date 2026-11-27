@@ -151,6 +151,7 @@ uv run gridline fetch   # archive each source's current release (skips ones alre
 uv run gridline fetch ssen   # or just some sources
 uv run gridline diff    # rebuild data/*.parquet from the whole archive
 uv run gridline check   # exit non-zero if a source has had no new release for too long
+uv run gridline site    # write web/data/*.json, the files the website is built from
 uv run pytest
 ```
 

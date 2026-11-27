@@ -314,6 +314,25 @@ def test_ssen_ecr(tmp_path, monkeypatch):
     assert pl.read_parquet("data/project_link.parquet").equals(links)
     assert Path("data/event.csv").exists()
 
+    # the website's JSON: every project, each with its rows and events nested
+    gridline.site()
+    site = {
+        f.stem: json.loads(f.read_text(encoding="utf-8"))
+        for f in Path("web/data").glob("*.json")
+    }
+    assert {p["project_id"] for p in site["projects"]} == set(links["project_id"])
+    assert sum(len(p["rows"]) for p in site["projects"]) == links.height
+    assert sum(len(p["events"]) for p in site["projects"]) == ev.height
+    gone = next(p for p in site["projects"] if "SSEN0737" in p["source_ids"])
+    assert [e["event_type"] for e in gone["events"]] == ["removed_from_register"]
+    queue = pl.read_parquet("data/queue_size.parquet")
+    assert len(site["queue"]) == queue.height
+    assert (
+        sum(r["once_certain_mw"] for r in site["queue"])
+        == queue["once_certain_mw"].sum()
+    )
+    assert [r["published"] for r in site["releases"]] == ["2026-10-12", "2026-11-13"]
+
 
 def test_npg_ecr(tmp_path, monkeypatch):
     """npg-ecr-1mw-13-november-2026.csv: 5 connected + 5 accepted rows of NPg's real
