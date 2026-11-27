@@ -1,0 +1,14 @@
+// An assets-only Worker: Cloudflare serves the built files and runs no code, so requests
+// are free and unlimited. `npm run build` then `npm run deploy`.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "gridline",
+  "compatibility_date": "2026-11-27",
+  "assets": {
+    "directory": "./build/client",
+    // /method serves method/index.html without a redirect to /method/
+    "html_handling": "drop-trailing-slash",
+    // an unknown address gets a real 404 status with the app shell, which shows "not found"
+    "not_found_handling": "404-page"
+  }
+}

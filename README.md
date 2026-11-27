@@ -180,6 +180,24 @@ print(
 )
 ```
 
+## Website
+
+`web/` is the website: TypeScript and React Router, built ahead of time into plain HTML with no
+server. It reads the JSON that `gridline site` writes, so build the data first:
+
+```sh
+uv run gridline diff && uv run gridline site
+cd web
+npm ci
+npm run dev       # work on it at http://localhost:5173
+npm run build     # pre-build every page into web/build/client
+npm run preview   # serve the build the way Cloudflare will
+npm run deploy    # publish to Cloudflare Workers (needs a Cloudflare login)
+```
+
+It is hosted as a Cloudflare Worker with static assets only: no code runs per request, so
+serving it costs nothing. An unknown address gets a 404 status and a "not found" page.
+
 ## Data model
 
 | Output | One row per |

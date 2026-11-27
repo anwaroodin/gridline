@@ -1,0 +1,170 @@
+/* "Single-line diagram": an electrical schematic crossed with an OS map.
+   Colour means technology only; gate and status are shown by shape. */
+:root {
+  --bg: #f6f5f1;
+  --ink: #0f1b2d;
+  --muted: #4a5568;
+  --rule: #d9d6cc;
+  --accent: #1b4dff;
+  --slip: #b45309;
+  --ok: #047857;
+
+  --solar: #e3a008;
+  --wind: #0e9f9a;
+  --bess: #7c3aed;
+  --gas: #6b7280;
+  --hydro: #2563eb;
+  --demand: #db2777;
+
+  --sans: "IBM Plex Sans", system-ui, sans-serif;
+  --mono: "IBM Plex Mono", ui-monospace, monospace;
+  color-scheme: light dark;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #0b1220;
+    --ink: #e6eaf0;
+    --muted: #a3adbd;
+    --rule: #1f2a3c;
+    --accent: #6e8bff;
+    --slip: #f59e0b;
+    --ok: #34d399;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.55 var(--sans);
+}
+
+a {
+  color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.skip {
+  position: absolute;
+  left: -999px;
+}
+.skip:focus {
+  left: 16px;
+  top: 8px;
+}
+
+.top,
+main,
+.foot {
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 0 16px;
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  align-items: baseline;
+  padding-top: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--rule);
+}
+.top nav {
+  display: flex;
+  gap: 16px;
+}
+.top a {
+  text-decoration: none;
+}
+.top a[aria-current="page"] {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.brand {
+  font: 600 17px var(--mono);
+  color: var(--ink) !important;
+}
+
+h1 {
+  font-size: 26px;
+  line-height: 1.25;
+  margin: 28px 0 12px;
+}
+h2 {
+  font-size: 19px;
+  margin: 32px 0 8px;
+}
+
+.num {
+  font-family: var(--mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.headline {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 16px 0 24px;
+}
+.headline .num {
+  font-size: clamp(32px, 8vw, 48px);
+  line-height: 1.1;
+}
+
+.note {
+  border-left: 3px solid var(--slip);
+  padding-left: 12px;
+}
+
+.tbl {
+  overflow-x: auto;
+}
+table {
+  border-collapse: collapse;
+  margin: 16px 0;
+  min-width: 100%;
+}
+caption {
+  text-align: left;
+  color: var(--muted);
+  padding-bottom: 6px;
+}
+th,
+td {
+  padding: 6px 12px 6px 0;
+  border-bottom: 1px solid var(--rule);
+  text-align: left;
+  vertical-align: top;
+}
+th[scope="col"] {
+  font-weight: 600;
+}
+th[scope="row"] {
+  font-weight: 400;
+}
+th.num,
+td.num {
+  text-align: right;
+}
+th.num {
+  font-family: var(--sans);
+}
+
+.foot {
+  margin-top: 48px;
+  padding-top: 12px;
+  padding-bottom: 32px;
+  border-top: 1px solid var(--rule);
+  color: var(--muted);
+  font-size: 13px;
+}
