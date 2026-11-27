@@ -155,6 +155,7 @@ th[scope="row"] {
 th.num,
 td.num {
   text-align: right;
+  white-space: nowrap;
 }
 th.num {
   font-family: var(--sans);
@@ -167,4 +168,135 @@ th.num {
   border-top: 1px solid var(--rule);
   color: var(--muted);
   font-size: 13px;
+}
+
+/* map page */
+.hint {
+  color: var(--muted);
+}
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 32px;
+  align-items: end;
+}
+fieldset {
+  border: 0;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.month {
+  display: grid;
+  gap: 4px;
+  flex: 1 1 240px;
+}
+.month input {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.mapgrid {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 24px;
+  align-items: start;
+  margin-top: 16px;
+}
+@media (max-width: 720px) {
+  .mapgrid {
+    grid-template-columns: 1fr;
+  }
+  .map {
+    max-height: 70vh;
+  }
+}
+.map {
+  width: 100%;
+  height: auto;
+}
+.area {
+  cursor: pointer;
+  outline: none;
+}
+.area .fill {
+  fill: var(--accent);
+}
+.area .edge {
+  fill: none;
+  stroke: var(--bg);
+  stroke-width: 1.5;
+}
+.area:hover .edge,
+.area:focus-visible .edge,
+.area[aria-pressed="true"] .edge {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+
+.total {
+  margin: 0 0 4px;
+}
+.total .num {
+  font-size: 24px;
+}
+button.link {
+  background: none;
+  border: 0;
+  padding: 0;
+  font: inherit;
+  color: var(--accent);
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+tr.picked th,
+tr.picked td {
+  font-weight: 600;
+}
+.tag {
+  margin-left: 8px;
+  font-size: 12px;
+  color: var(--muted);
+  border: 1px solid var(--rule);
+  border-radius: 3px;
+  padding: 0 4px;
+}
+
+/* gate is shown by shape, never colour alone */
+.gatebar {
+  display: flex;
+  gap: 3px;
+  height: 28px;
+  margin: 16px 0 4px;
+}
+.gatebar > div,
+.key {
+  border: 2px solid var(--ink);
+  min-width: 4px;
+}
+.key {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  vertical-align: -2px;
+}
+.g-2 {
+  background: var(--ink);
+}
+.g-1 {
+  background: transparent;
+}
+.g-blank {
+  background: repeating-linear-gradient(45deg, var(--ink) 0 2px, transparent 2px 7px);
+}
+.g-regional {
+  background: radial-gradient(var(--ink) 1.2px, transparent 1.6px) 0 0 / 6px 6px;
 }

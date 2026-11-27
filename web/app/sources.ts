@@ -59,5 +59,13 @@ export const SOURCES: Record<
   },
 };
 
+// The map's shapes: NESO's DNO licence areas, simplified by web/scripts/areas.py
+export const BOUNDARIES = {
+  name: "NESO GIS Boundaries for GB DNO License Areas",
+  url: "https://www.neso.energy/data-portal/gis-boundaries-gb-dno-license-areas",
+  credit:
+    "Map boundaries supported by National Energy SO Open Data, under the NESO Open Data Licence",
+};
+
 // The regional registers Gridline doesn't hold yet, so every total says it is partial
 export const MISSING = ["National Grid Electricity Distribution (NGED)"];

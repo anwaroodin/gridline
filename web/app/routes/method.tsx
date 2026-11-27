@@ -1,6 +1,6 @@
 import { registers } from "~/data.server";
 import { day } from "~/format";
-import { MISSING, SOURCES } from "~/sources";
+import { BOUNDARIES, MISSING, SOURCES } from "~/sources";
 
 import type { Route } from "./+types/method";
 
@@ -86,6 +86,10 @@ export default function Method({ loaderData }: Route.ComponentProps) {
         {[...new Set(Object.values(SOURCES).map((s) => s.credit))].map((c) => (
           <li key={c}>{c}.</li>
         ))}
+        <li>
+          {BOUNDARIES.credit} (<a href={BOUNDARIES.url}>{BOUNDARIES.name}</a>), simplified for
+          the web.
+        </li>
       </ul>
     </>
   );

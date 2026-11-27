@@ -382,7 +382,7 @@ not a fact.
 - [ ] Next: older TEC releases (January 2021 onwards), so the national queue has a history
 - [ ] Next: a realistic connection date per project, as a range, with its tested accuracy
 - [ ] Planned: match REPD
-- [ ] Planned: free GB map of the queue over time
+- [x] Free GB map of the queue over time (the website)
 - [ ] Planned: free read-only API
 
 ## Contributing
@@ -403,6 +403,9 @@ Data, by source:
   [Embedded Register](https://www.neso.energy/data-portal/embedded-register) and the GSP lookup in
   `reference/gsp.csv`
   ([GIS Boundaries for GB Grid Supply Points](https://www.neso.energy/data-portal/gis-boundaries-gb-grid-supply-points)).
+  The website's map, `web/app/areas.json`, is a simplified copy of the
+  [GIS Boundaries for GB DNO License Areas](https://www.neso.energy/data-portal/gis-boundaries-gb-dno-license-areas):
+  Supported by National Energy SO Open Data.
 - **SSEN (`ssen`):** Contains data from SSEN Distribution, licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source:
   [Embedded Capacity Register](https://data.ssen.co.uk/dataset/655eb750-7b3f-4c55-93b6-9bc4c26a57ab).

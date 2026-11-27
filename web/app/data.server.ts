@@ -2,22 +2,7 @@
 // file, and the data it reads, out of the browser bundle.
 import { readFile } from "node:fs/promises";
 
-export type QueueRow = {
-  month: string; // first day of the month, ISO
-  technology: string;
-  area: string;
-  connection: "national grid" | "local network";
-  gate: string; // 1, 2, blank or regional
-  rows: number;
-  naive_mw: number;
-  staged_mw: number;
-  real_low_mw: number;
-  real_high_mw: number;
-  coverage: string; // the registers that fed this row, comma-separated
-  partial: boolean;
-};
-
-export type Release = { register: string; snapshot_id: string; published: string };
+import type { QueueRow, Release } from "./types.ts";
 
 const files = new Map<string, Promise<unknown>>();
 

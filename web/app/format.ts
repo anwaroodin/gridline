@@ -1,5 +1,5 @@
-/** 634,312.5 MW -> "634.3" (GW, one decimal). */
-export const gw = (mw: number) => (mw / 1000).toFixed(1);
+/** 634,312.5 MW -> "634.3" (GW, one decimal); a sliver shows as "<0.1", not "0.0". */
+export const gw = (mw: number) => (mw > 0 && mw < 50 ? "<0.1" : (mw / 1000).toFixed(1));
 
 /** A low-high GW range, or one figure when both ends round the same. */
 export const gwRange = (low: number, high: number) =>
