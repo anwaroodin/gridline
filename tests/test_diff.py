@@ -893,8 +893,9 @@ def test_technology_labels():
 
 def test_queue_size():
     """Hornsea-style stages count once; a regional row inside a national project and a
-    possible match come off; a register only feeds months its release is fresh for."""
-    tec = {"host_to": "SHET", "agreement_type": "Directly Connected", "gate": "2"}
+    possible match come off; a register only feeds months its release is fresh for; a
+    TEC row on a local network is counted apart from one wired to the national grid."""
+    tec = {"host_to": "SHET", "agreement_type": "Direct Connection", "gate": "2"}
     rows = [
         # TEC repeats earlier stages: 2,250 MW then 3,000 MW is a 3,000 MW project
         ver(
@@ -924,7 +925,7 @@ def test_queue_size():
             mw_total=50.0,
             mw_connected=0.0,
             plant_type="Energy Storage System",
-            **{**tec, "gate": None},
+            **{**tec, "gate": None, "agreement_type": "Embedded"},
         ),
         ver(
             "tec",
@@ -981,13 +982,21 @@ def test_queue_size():
     assert total("once_certain_mw") == 3000 + 50 + 30 + 30 + 10
     assert total("once_possible_mw") == 3000 + 50 + 30 + 10
     north = {
-        (r["technology"], r["gate"]): r for r in nov if r["area"] == "North Scotland"
+        (r["technology"], r["connection"], r["gate"]): r
+        for r in nov
+        if r["area"] == "North Scotland"
     }
-    assert north["offshore wind", "2"]["rows"] == 2
-    assert north["battery", "blank"]["staged_mw"] == 50
-    assert north["battery", "regional"]["once_certain_mw"] == 0
-    assert north["offshore wind", "2"]["coverage"] == "tec,ssen"
-    assert north["offshore wind", "2"]["partial"]  # the Embedded Register is missing
+    wind = north["offshore wind", "national grid", "2"]
+    assert wind["rows"] == 2
+    # the embedded battery sits with its SSEN row on the local network, not the grid
+    assert north["battery", "local network", "blank"]["staged_mw"] == 50
+    assert north["battery", "local network", "regional"]["once_certain_mw"] == 0
+    assert north["solar", "national grid", "2"]["staged_mw"] == 30
+    battery = north["battery", "local network", "regional"]
+    assert battery["coverage"] == "tec,ssen"
+    assert battery["partial"]  # the Embedded Register is missing
+    # TEC alone lists the national grid, so its rows are complete
+    assert (wind["coverage"], wind["partial"]) == ("tec", False)
 
     # nonsense fails the build
     with pytest.raises(SystemExit, match="ssen has no rows in North Scotland"):

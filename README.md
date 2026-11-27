@@ -189,7 +189,7 @@ print(
 | `data/project.parquet` | project, under a Gridline ID (`GL-` + 8 characters) that never changes: name, technology, MW, status, gate and date from its TEC row if it has one, else its newest register row |
 | `data/project_link.parquet` | register row (`register` + `key`) and the project it belongs to, with `method` (`id`: its own row or a shared official ID; `rule`, `jev` or `override`: matched to a TEC project), `confidence` (Jev's P(same)) and `evidence` |
 | `data/possible_match.parquet` | a TEC project and an ECR row that may be the same project but aren't linked, with Jev's `probability` (empty when Jev wasn't asked) and the evidence |
-| `data/queue_size.parquet` | month, technology, area and gate: the MW waiting, simply added up, after the stage fix, and counted once (low and high), with the registers that fed it |
+| `data/queue_size.parquet` | month, technology, area, connection and gate: the MW waiting, simply added up, after the stage fix, and counted once (low and high), with the registers that fed it |
 | `archive/project_ids.csv` (committed) | the ID ledger: every register row ever seen and the ID it was given, so rebuilds keep IDs. Two projects that merge keep the older ID; the other is kept as `merged_into` |
 
 Every output is also written as CSV beside the Parquet file (`data/event.csv`, ...).
@@ -216,12 +216,13 @@ Columns of the project tables:
 | `queue_size` | `month` | first day of the month; each register as it stood at the month's end, or at its newest release for the current month |
 | | `technology` | `solar`, `onshore wind`, `offshore wind`, `battery`, `gas`, `nuclear`, `hydro`, `pumped hydro`, `hydrogen`, `marine`, `bio and waste`, `demand`, `other`, or `hybrid` for a site with more than one |
 | | `area` | where it connects: North or South Scotland, a regional network's area (from the GSP), England and Wales transmission, or England and Wales with the local network not known |
+| | `connection` | `national grid` for a TEC row connected straight to transmission; `local network` for a TEC Embedded agreement, the Embedded Register and the regional lists |
 | | `gate` | `1`, `2`, `blank` (a national row with no gate yet) or `regional` (the regional registers don't record one) |
 | | `rows` | register rows with MW waiting |
 | | `naive_mw` | MW with an agreement but not connected, every row simply added up |
 | | `staged_mw` | the same with each staged TEC project counted once, at its last stage |
 | | `once_certain_mw`, `once_possible_mw` | the same without regional rows certainly linked to a national project (the larger figure), and also without possible matches (the smaller). The national figure is kept |
-| | `coverage`, `partial` | the registers that fed this area this month, and whether one it needs is missing |
+| | `coverage`, `partial` | the registers that fed this area this month, and whether one it needs is missing (national grid rows need only `tec`) |
 
 The build stops if a queue total is negative or out of order, if more is taken off an area than
 its regional registers hold, or if a register has no rows in its own area.

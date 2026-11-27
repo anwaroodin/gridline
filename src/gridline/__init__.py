@@ -1601,6 +1601,7 @@ QUEUE_SCHEMA = {
     "month": pl.Date,
     "technology": pl.String,
     "area": pl.String,
+    "connection": pl.String,  # national grid or local network
     "gate": pl.String,  # 1, 2, blank (a national row with no gate yet) or regional (no gates)
     "rows": pl.Int64,  # register rows with MW waiting
     "naive_mw": pl.Float64,  # every row's MW waiting, simply added up
@@ -1688,6 +1689,14 @@ def area(r: dict) -> str:
     return "England and Wales, transmission"
 
 
+def connection(r: dict) -> str:
+    """National grid for TEC rows wired straight to transmission; every row on a local
+    network (a TEC Embedded agreement, the Embedded Register, a DNO list) is local."""
+    if r["register"] == "tec" and r["agreement_type"] != "Embedded":
+        return "national grid"
+    return "local network"
+
+
 def waiting(r: dict) -> float:
     """MW with an agreement but not yet connected."""
     if r["register"] in TRANSMISSION:
@@ -1736,25 +1745,27 @@ def queue_month(
         certain = regional and ids[k] in national
         possible = regional and bool(maybe.get(k, set()) & national)
         gate = "regional" if regional else r["gate"] or "blank"
-        o = out[technology(r["plant_type"]), area(r), gate]
+        o = out[technology(r["plant_type"]), area(r), connection(r), gate]
         o[0] += 1
         o[1] += naive
         o[2] += staged[k]
         o[3] += 0 if certain else staged[k]
         o[4] += 0 if certain or possible else staged[k]
     table = []
-    for (tech, where, gate), (
+    for (tech, where, level, gate), (
         n,
         naive,
         staged_mw,
         once_certain,
         once_possible,
     ) in sorted(out.items()):
-        need = AREAS[where]
+        # a national grid row is only ever on TEC, so only TEC can leave it short
+        need = AREAS[where] if level == "local network" else ("tec",)
         table.append(
             {
                 "technology": tech,
                 "area": where,
+                "connection": level,
                 "gate": gate,
                 "rows": n,
                 "naive_mw": round(naive, 3),
