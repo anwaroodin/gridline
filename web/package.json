@@ -1,0 +1,29 @@
+{
+  "name": "gridline-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "react-router build && node -e \"require('fs').copyFileSync('build/client/__spa-fallback.html','build/client/404.html')\"",
+    "dev": "react-router dev",
+    "preview": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test \"app/**/*.test.ts\"",
+    "typecheck": "react-router typegen && tsc"
+  },
+  "dependencies": {
+    "@fontsource/ibm-plex-sans": "5.3.0",
+    "@react-router/node": "8.5.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "react-router": "8.5.3"
+  },
+  "devDependencies": {
+    "@react-router/dev": "8.5.3",
+    "@types/node": "24.19.4",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
+    "typescript": "7.0.2",
+    "vite": "8.4.0",
+    "wrangler": "4.169.0"
+  }
+}

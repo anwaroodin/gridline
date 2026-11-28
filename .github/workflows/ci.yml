@@ -14,3 +14,25 @@ jobs:
       - run: uv run --locked pytest
       - run: uvx ruff format --check
       - run: uvx ruff check
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # the site is built from the real data, so a change to its shape fails here
+      - run: uv run --locked gridline diff && uv run --locked gridline site
+        working-directory: .
+      - run: npm ci
+      - run: npm test
+      - run: npm run typecheck
+      - run: npm run build

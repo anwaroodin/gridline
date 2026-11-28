@@ -151,6 +151,7 @@ uv run gridline fetch   # archive each source's current release (skips ones alre
 uv run gridline fetch ssen   # or just some sources
 uv run gridline diff    # rebuild data/*.parquet from the whole archive
 uv run gridline check   # exit non-zero if a source has had no new release for too long
+uv run gridline site    # write web/data/*.json, the files the website is built from
 uv run pytest
 ```
 
@@ -178,6 +179,24 @@ print(
     .agg(pl.col("staged_mw", "once_certain_mw", "once_possible_mw").sum() / 1000)
 )
 ```
+
+## Website
+
+`web/` is the website: TypeScript and React Router, built ahead of time into plain HTML with no
+server. It reads the JSON that `gridline site` writes, so build the data first:
+
+```sh
+uv run gridline diff && uv run gridline site
+cd web
+npm ci
+npm run dev       # work on it at http://localhost:5173
+npm run build     # pre-build every page into web/build/client
+npm run preview   # serve the build the way Cloudflare will
+npm run deploy    # publish to Cloudflare Workers (needs a Cloudflare login)
+```
+
+It is hosted as a Cloudflare Worker with static assets only: no code runs per request, so
+serving it costs nothing. An unknown address gets a 404 status and a "not found" page.
 
 ## Data model
 
@@ -363,7 +382,7 @@ not a fact.
 - [ ] Next: older TEC releases (January 2021 onwards), so the national queue has a history
 - [ ] Next: a realistic connection date per project, as a range, with its tested accuracy
 - [ ] Planned: match REPD
-- [ ] Planned: free GB map of the queue over time
+- [x] Free GB map of the queue over time (the website)
 - [ ] Planned: free read-only API
 
 ## Contributing
@@ -384,6 +403,9 @@ Data, by source:
   [Embedded Register](https://www.neso.energy/data-portal/embedded-register) and the GSP lookup in
   `reference/gsp.csv`
   ([GIS Boundaries for GB Grid Supply Points](https://www.neso.energy/data-portal/gis-boundaries-gb-grid-supply-points)).
+  The website's map, `web/app/areas.json`, is a simplified copy of the
+  [GIS Boundaries for GB DNO License Areas](https://www.neso.energy/data-portal/gis-boundaries-gb-dno-license-areas):
+  Supported by National Energy SO Open Data.
 - **SSEN (`ssen`):** Contains data from SSEN Distribution, licensed under
   [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source:
   [Embedded Capacity Register](https://data.ssen.co.uk/dataset/655eb750-7b3f-4c55-93b6-9bc4c26a57ab).

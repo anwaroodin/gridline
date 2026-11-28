@@ -14,6 +14,7 @@ row (`renamed` when its name changed), also low_confidence.
 data/queue_size.parquet is the real queue size: MW waiting by month, technology, area and gate,
 simply added up, with each staged TEC project counted once, and with regional rows that repeat
 a national project taken off (low: certain links; high: possible matches too).
+`site` turns data/*.parquet into web/data/*.json for the website.
 """
 
 import base64
@@ -39,6 +40,7 @@ import fastexcel
 import polars as pl
 
 DATA = Path("data")  # derived Parquet, gitignored
+SITE = Path("web/data")  # the JSON the website is built from, gitignored
 # archive/<source>/<sha256>.csv + snapshots.csv, committed: the registers keep no history
 ARCHIVE = Path("archive")
 # hand-kept lookup tables, committed; found from the package so tests can chdir
@@ -1898,6 +1900,43 @@ def diff() -> None:
         save(name, df.select("project_id", pl.exclude("project_id")), schema)
 
 
+def site() -> None:
+    """data/*.parquet -> the JSON the website is built from: the queue table, each
+    project with its register rows, versions and events, and every register release, so
+    a figure on the site can name the release it came from."""
+
+    def load(name: str) -> pl.DataFrame:
+        path = DATA / f"{name}.parquet"
+        if not path.exists():
+            sys.exit(f"no {path}, run `gridline diff` first")
+        return pl.read_parquet(path)
+
+    projects = load("project")
+    for name, field, order in (
+        ("project_link", "rows", ["register", "key"]),
+        ("project_version", "versions", ["valid_from", "register", "key"]),
+        ("event", "events", ["published", "register", "key"]),
+    ):
+        nested = (
+            load(name)
+            .sort(order)
+            .group_by("project_id", maintain_order=True)
+            .agg(pl.struct(pl.exclude("project_id")).alias(field))
+        )
+        projects = projects.join(nested, on="project_id", how="left")
+        empty = pl.lit([], dtype=projects.schema[field])
+        projects = projects.with_columns(pl.col(field).fill_null(empty))
+    releases = load("source_snapshot").select("register", "snapshot_id", "published")
+    SITE.mkdir(parents=True, exist_ok=True)
+    for name, df in (
+        ("queue", load("queue_size")),
+        ("projects", projects.sort("project_id")),
+        ("releases", releases.sort("register", "published")),
+    ):
+        df.write_json(SITE / f"{name}.json")
+        print(f"wrote {SITE / name}.json ({df.height} rows)")
+
+
 def main() -> None:
     cmd, *args = sys.argv[1:] or ["help"]
     force, args = "--force" in args, [a for a in args if a != "--force"]
@@ -1914,7 +1953,9 @@ def main() -> None:
         diff()
     elif cmd == "check":
         check(sources=args)
+    elif cmd == "site":
+        site()
     else:
         sys.exit(
-            "usage: gridline fetch [--force] [SOURCE ...] | gridline backfill [--force] [--release URL/] [SOURCE] FILE_OR_URL ... | gridline diff | gridline check [SOURCE ...]"
+            "usage: gridline fetch [--force] [SOURCE ...] | gridline backfill [--force] [--release URL/] [SOURCE] FILE_OR_URL ... | gridline diff | gridline check [SOURCE ...] | gridline site"
         )
