@@ -234,6 +234,17 @@ def test_build_paths_across_three_releases():
     assert len([v for v in versions if v["key"] == "A|"]) == 3
 
 
+def test_rows_that_leave_are_written_in_key_order():
+    """Versions closed because their row left come out sorted, so the file is the same on
+    every run (set order changes with Python's hash seed)."""
+    d1, d2 = date(2026, 11, 19), date(2026, 11, 22)
+    keys = [f"P{i:02}" for i in range(40)]
+    _, versions = build(
+        [("s1", d1, [row(project_id=k) for k in reversed(keys)]), ("s2", d2, [])]
+    )
+    assert [v["key"] for v in versions] == [f"{k}|" for k in keys]
+
+
 def test_ssen_ecr(tmp_path, monkeypatch):
     """ssen-ecr-1mw-*.csv: 10 rows each of SSEN's real Oct and Nov 2026 >=1 MW CSVs, with
     MPANs, customer name and address blanked. 7 sites are in both; 3 left, 3 arrived."""

@@ -955,7 +955,9 @@ def build(
                 "valid_from": published,
                 "valid_to": None,
             }
-        for k in open_versions.keys() - cur.keys():
+        for k in sorted(
+            open_versions.keys() - cur.keys()
+        ):  # a set: sort for a stable file
             versions.append({**open_versions.pop(k), "valid_to": published})
         prev, prev_id = cur, sid
     versions += open_versions.values()
