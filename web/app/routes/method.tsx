@@ -1,6 +1,6 @@
-import { registers } from "~/data.server";
-import { day } from "~/format";
-import { BOUNDARIES, MISSING, SOURCES } from "~/sources";
+import { registers } from "~/lib/data.server";
+import { day } from "~/lib/format";
+import { BOUNDARIES, MISSING, SOURCES } from "~/lib/sources";
 
 import type { Route } from "./+types/method";
 
