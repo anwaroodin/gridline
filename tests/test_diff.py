@@ -16,8 +16,11 @@ import polars as pl
 import pytest
 
 import gridline
+from gridline import matching
 from gridline.archive import archive, check, fetch, manifest, raw
 from gridline.history import VERSION_SCHEMA, build
+from gridline.jev import jev_request, read_answers
+from gridline.matching import decide, match, rank, score
 from gridline.parse import (
     ROW_SCHEMA,
     parse_date,
@@ -26,6 +29,7 @@ from gridline.parse import (
     parse_tec,
     read_tec,
 )
+from gridline.projects import assign_ids
 from gridline.reference import REFERENCE, gsp
 from gridline.sources import (
     CKAN,
@@ -546,16 +550,16 @@ def test_different_projects_are_not_relinked():
 def test_project_ids_are_stable():
     d1, d2, d3 = date(2023, 8, 1), date(2024, 1, 1), date(2025, 1, 1)
     minted = {("tec", "A|"): d2, ("ssen", "S1|"): d1, ("ssen", "S2|"): d3}
-    ids, _, ledger = gridline.assign_ids(minted, [], [])
+    ids, _, ledger = assign_ids(minted, [], [])
     assert len(set(ids.values())) == 3
     # a second build reads the ledger and changes nothing; so does a build with no ledger
-    assert gridline.assign_ids(minted, [], ledger)[0] == ids
-    assert gridline.assign_ids(minted, [], [])[0] == ids
+    assert assign_ids(minted, [], ledger)[0] == ids
+    assert assign_ids(minted, [], [])[0] == ids
     # TEC row A links to both SSEN rows: the merged project keeps the oldest ID (S1's)
     edges = [
         (("tec", "A|"), ("ssen", s), "rule", 0.9, "same name") for s in ("S1|", "S2|")
     ]
-    merged, how, ledger2 = gridline.assign_ids(minted, edges, ledger)
+    merged, how, ledger2 = assign_ids(minted, edges, ledger)
     assert set(merged.values()) == {ids["ssen", "S1|"]}
     assert how["ssen", "S2|"] == ("rule", 0.9, "same name")
     old = {r["key"]: r for r in ledger2}
@@ -564,14 +568,14 @@ def test_project_ids_are_stable():
     )  # the first ID is never forgotten
     assert old["A|"]["merged_into"] == ids["ssen", "S1|"]
     # the link is sticky: a later build without the edge keeps it
-    assert gridline.assign_ids(minted, [], ledger2)[0] == merged
+    assert assign_ids(minted, [], ledger2)[0] == merged
     # unless an override separates a row: it takes back its own first ID
-    apart, *_ = gridline.assign_ids(minted, [], ledger2, {("ssen", "S2|")})
+    apart, *_ = assign_ids(minted, [], ledger2, {("ssen", "S2|")})
     assert apart["ssen", "S2|"] == ids["ssen", "S2|"]
     assert apart["tec", "A|"] == merged["tec", "A|"]
     # a row the matcher now links to another project moves: the two projects never merge
     minted[("tec", "B|")] = d3
-    moved, *_ = gridline.assign_ids(
+    moved, *_ = assign_ids(
         minted, [(("tec", "B|"), ("ssen", "S2|"), "rule", 0.9, "")], ledger2
     )
     assert moved["ssen", "S2|"] == moved["tec", "B|"] != moved["tec", "A|"]
@@ -656,20 +660,20 @@ MATCH_ROWS = [
 def saved_answers(monkeypatch, rows, p_same):
     """Jev's saved answers for every pair match() looks up, with P(same) from
     p_same(request state). Returns the distinct request bodies."""
-    bodies, real = {}, gridline.jev_request
+    bodies, real = {}, jev_request
 
     def record(t, e):
         body = real(t, e)
         bodies[hashlib.sha256(body.encode()).hexdigest()] = body
         return body
 
-    monkeypatch.setattr("gridline.jev_request", record)
-    gridline.match(rows)
+    monkeypatch.setattr("gridline.matching.jev_request", record)
+    match(rows)
     answers = {
         h: {"p_same": p_same(json.loads(b)["state"]), "tokens": 1000}
         for h, b in bodies.items()
     }
-    monkeypatch.setattr("gridline.read_answers", lambda: answers)
+    monkeypatch.setattr("gridline.matching.read_answers", lambda: answers)
     return list(bodies.values())
 
 
@@ -678,10 +682,10 @@ def linked(edges):
 
 
 def test_match_tec_to_ecr(tmp_path, monkeypatch):
-    monkeypatch.setattr("gridline.ANSWERS", tmp_path / "jev_answers.csv")
-    monkeypatch.setattr("gridline.OVERRIDES", tmp_path / "overrides.csv")
+    monkeypatch.setattr("gridline.jev.ANSWERS", tmp_path / "jev_answers.csv")
+    monkeypatch.setattr("gridline.matching.OVERRIDES", tmp_path / "overrides.csv")
     # no saved answers: rule links stand, the rest are possible, and the build still runs
-    edges, possible, _, counts = gridline.match(MATCH_ROWS)
+    edges, possible, _, counts = match(MATCH_ROWS)
     assert linked(edges) == [
         (
             "Achanalt Battery Storage|",
@@ -701,7 +705,7 @@ def test_match_tec_to_ecr(tmp_path, monkeypatch):
         json.loads(b)["state"]
         for b in saved_answers(monkeypatch, MATCH_ROWS, lambda s: 0.95)
     ]
-    edges, possible, _, counts = gridline.match(MATCH_ROWS)
+    edges, possible, _, counts = match(MATCH_ROWS)
     assert counts["jev unanswered"] == 0
     # a person's name is never in a request; a company's is
     customers = [s["ecr"].get("customer") for s in sent]
@@ -710,7 +714,7 @@ def test_match_tec_to_ecr(tmp_path, monkeypatch):
     assert [x[2] for x in possible if x[0][1] == "Novar 2 Wind Farm|"] == [0.95]
     assert "n:NOVAR 2 WIND FARM" not in {b[1] for _, b, *_ in edges}
     # a rebuild gives the same links
-    assert linked(gridline.match(MATCH_ROWS)[0]) == linked(edges)
+    assert linked(match(MATCH_ROWS)[0]) == linked(edges)
 
     # overrides beat rules and Jev; one that names no row stops the build
     (tmp_path / "overrides.csv").write_text(
@@ -719,7 +723,7 @@ def test_match_tec_to_ecr(tmp_path, monkeypatch):
         "link,tec:Novar 2 Wind Farm|,ssen:n:NOVAR 2 WIND FARM,test\n"
         "link,tec:Beinn an Tuirc 3|,ssen:n:BEINN AN TUIRC 2,test\n"
     )
-    edges, possible, apart, _ = gridline.match(MATCH_ROWS)
+    edges, possible, apart, _ = match(MATCH_ROWS)
     # BEINN AN TUIRC 2 goes where the override says, not also to its rule match
     assert linked(edges) == [
         ("Beinn an Tuirc 3|", "n:BEINN AN TUIRC 2", "override"),
@@ -732,7 +736,7 @@ def test_match_tec_to_ecr(tmp_path, monkeypatch):
         "action,a,b,why\nlink,tec:Gone|,ssen:n:X,test\n"
     )
     with pytest.raises(SystemExit, match="no such row"):
-        gridline.match(MATCH_ROWS)
+        match(MATCH_ROWS)
 
 
 def test_each_ecr_row_goes_to_its_best_match(monkeypatch):
@@ -776,7 +780,7 @@ def test_each_ecr_row_goes_to_its_best_match(monkeypatch):
         ),
     ]
     saved_answers(monkeypatch, rows, p_same)
-    assert [(a, b) for a, b, _ in linked(gridline.match(rows)[0])] == [
+    assert [(a, b) for a, b, _ in linked(match(rows)[0])] == [
         ("Braco Battery|", "n:BRACO BATTERY"),
         ("Braco West BESS|", "n:BRACO WEST BESS"),
     ]
@@ -800,7 +804,7 @@ def test_rows_with_the_same_fields_share_one_answer(monkeypatch):
     )
     two = {**one, "key": "n:KINCORTH#2"}
     assert len(saved_answers(monkeypatch, [tec, one, two], lambda s: 0.6)) == 1
-    edges, possible, _, _ = gridline.match([tec, one, two])
+    edges, possible, _, _ = match([tec, one, two])
     probs = [x[3] for x in edges] + [x[2] for x in possible]
     assert probs == [0.6, 0.6]
 
@@ -825,8 +829,8 @@ def test_spen_rows_match_on_their_side_of_the_border():
             "Glenmuir Solar", "Devol Moor GSP", 30.0, "Scoping", plant_type="Solar"
         )
         tec["host_to"] = host
-        pairs = {b[1] for _, b, *_ in gridline.match([tec, *spen])[0]}
-        pairs |= {x[1][1] for x in gridline.match([tec, *spen])[1]}
+        pairs = {b[1] for _, b, *_ in match([tec, *spen])[0]}
+        pairs |= {x[1][1] for x in match([tec, *spen])[1]}
         assert pairs == {want}, host
 
 
@@ -844,25 +848,25 @@ def test_match_quality():
         x["date"] = x["date"] and date.fromisoformat(x["date"])
         return x
 
-    answers = gridline.read_answers()
+    answers = read_answers()
     pairs = []
     with (REFERENCE / "labels.csv").open(encoding="utf-8") as f:
         for r in csv.DictReader(f):
             if r["unsure"]:
                 continue
             t, e = side(r, "tec"), side(r, "ecr")
-            body = gridline.jev_request(t, e)
+            body = jev_request(t, e)
             a = answers.get(hashlib.sha256(body.encode()).hexdigest())
             p = a and float(a["p_same"])
-            blocked = gridline.blocked(t, e)
+            blocked = matching.blocked(t, e)
             pairs.append(
                 {
                     "label": r["label"],
                     "stratum": r["stratum"],
                     "blocked": blocked,
-                    "out": gridline.decide(t, e, p)[0] if blocked else None,
+                    "out": decide(t, e, p)[0] if blocked else None,
                     "ecr": e["key"],
-                    "rank": gridline.rank(p, gridline.score(t, e)[0]),
+                    "rank": rank(p, score(t, e)[0]),
                 }
             )
     # as in match(): an ECR row keeps only its best link (here, among the labelled pairs)
@@ -912,7 +916,7 @@ def test_embedded_register(tmp_path, monkeypatch):
     fetch(["embedded"])
     assert manifest("embedded")["published"].to_list() == [date(2026, 11, 23)]
     # its rows are matched to ECR rows like TEC rows: Clynelish Muir is in SSEN's north
-    monkeypatch.setattr("gridline.ANSWERS", tmp_path / "jev_answers.csv")
+    monkeypatch.setattr("gridline.jev.ANSWERS", tmp_path / "jev_answers.csv")
     clynelish = ver("embedded", f"{r['project_id']}|", **r)
     ssen = ssen_ver(
         "CLYNELISH MUIR BESS",
@@ -921,7 +925,7 @@ def test_embedded_register(tmp_path, monkeypatch):
         "accepted to connect",
         plant_type="STORED ENERGY",
     )
-    assert linked(gridline.match([clynelish, ssen])[0]) == [
+    assert linked(match([clynelish, ssen])[0]) == [
         (clynelish["key"], "n:CLYNELISH MUIR BESS", "rule")
     ]
 
