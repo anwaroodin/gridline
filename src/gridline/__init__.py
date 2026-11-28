@@ -21,124 +21,32 @@ import base64
 import csv
 import difflib
 import hashlib
-import io
 import json
-import math
-import os
 import re
 import sys
-import urllib.parse
-import urllib.request
 from collections import Counter, defaultdict
 from collections.abc import Iterator
 from datetime import UTC, date, datetime, timedelta
-from functools import cache
 from itertools import pairwise
 from pathlib import Path
 
-import fastexcel
 import polars as pl
+
+from gridline.parse import ROW_SCHEMA, norm
+from gridline.reference import REFERENCE, gsp, gsp_dno, site_gsp
+from gridline.sources import (
+    SOURCES,
+    TRANSMISSION,
+    apikey,
+    http,
+    published_from_name,
+    secret,
+)
 
 DATA = Path("data")  # derived Parquet, gitignored
 SITE = Path("web/data")  # the JSON the website is built from, gitignored
 # archive/<source>/<sha256>.csv + snapshots.csv, committed: the registers keep no history
 ARCHIVE = Path("archive")
-# hand-kept lookup tables, committed; found from the package so tests can chdir
-# ponytail: assumes a source checkout (src/gridline); ship them as package data if installed
-REFERENCE = Path(__file__).resolve().parents[2] / "reference"
-CKAN = "https://api.neso.energy/api/3/action/package_show?id=transmission-entry-capacity-tec-register"
-# embedded projects in Scotland with a transmission agreement, in the TEC format; none are in TEC
-EMBEDDED_CKAN = "https://api.neso.energy/api/3/action/package_show?id=embedded-register"
-SSEN_CKAN = "https://data-api.ssen.co.uk/api/3/action/package_show?id=embedded_capacity_register"
-NPG = "https://northernpowergrid.opendatasoft.com/api/explore/v2.1/catalog/datasets/embedded-capacity-register"
-# 1 MW+ registers behind a free portal account; the key goes in a header, never the URL
-# (the URL lands in the committed manifest)
-UKPN = "https://ukpowernetworks.opendatasoft.com/api/explore/v2.1/catalog/datasets/ukpn-embedded-capacity-register"
-SPEN = "https://spenergynetworks.opendatasoft.com/api/explore/v2.1/catalog/datasets/embedded-capacity-register"
-ENWL = "https://electricitynorthwest.opendatasoft.com/api/explore/v2.1/catalog/datasets/enwl-embedded-capacity-register-2-1mw-and-above"
-
-# norm(CSV header) -> our column name
-COLS = {
-    "project name": "project_name",
-    "customer name": "customer_name",
-    "connection site": "connection_site",
-    "stage": "stage",
-    "mw connected": "mw_connected",
-    "mw increase decrease": "mw_change",
-    "cumulative total capacity mw": "mw_total",
-    "mw effective from": "effective_from",
-    # proposed rename (Ofgem consultation, Sept 2026)
-    "planned connection date": "effective_from",
-    "project status": "status",
-    "agreement type": "agreement_type",
-    "host to": "host_to",
-    "plant type": "plant_type",
-    "project id": "project_id",
-    "project number": "project_number",
-    "gate": "gate",
-}
-# Older releases may lack project_id, project_number or gate; these must always be present.
-REQUIRED = {"project_name", "connection_site", "mw_total", "status", "effective_from"}
-NUM = ("mw_connected", "mw_change", "mw_total")
-
-# Embedded Capacity Registers (DNOs) share the ENA/DCUSA template; norm() lines up the
-# spellings (SSEN "Customer Site ", NPg "customer_site"). Mapped onto ROW_SCHEMA so build()
-# works unchanged: site -> project_name, Grid Supply Point -> connection_site, Target
-# Energisation Date -> effective_from, Energy Source 1-3 -> plant_type. The raw file keeps
-# every other column.
-ECR_COLS = {
-    "customer site": "project_name",
-    "customer name": "customer_name",
-    "grid supply point": "connection_site",
-    "connection status": "status",
-    "already connected registered capacity mw": "mw_connected",
-    "accepted to connect registered capacity mw": "mw_accepted",
-    "target energisation date": "effective_from",
-    "energy source 1": "plant_type",
-    "energy source 2": "source_2",
-    "energy source 3": "source_3",
-    "unique id": "project_id",  # SSEN
-    "ecrid": "project_id",  # NPg CSV
-    "unique site identifier": "project_id",  # NPg workbooks from May 2026, same IDs
-    "export mpan msid": "mpan",  # the export meter: links a row renamed between releases
-    "licence area": "licence",
-}
-# no ID column in the XLSX history; archive() still refuses a release that loses IDs
-ECR_REQUIRED = set(ECR_COLS.values()) - {
-    "customer_name",
-    "project_id",
-    "mpan",
-    "licence",
-}
-# the template's many spellings of "no value", after norm()
-MISSING = {
-    "",
-    "data not available",
-    "data not applicable",
-    "not applicable",
-    "n a",
-    "na",
-    "tbc",
-    "to be confirmed",
-    "redacted",
-}
-ROW_SCHEMA = {
-    "project_name": pl.String,
-    "customer_name": pl.String,
-    "connection_site": pl.String,
-    "stage": pl.String,
-    "mw_connected": pl.Float64,
-    "mw_change": pl.Float64,
-    "mw_total": pl.Float64,
-    "effective_from": pl.Date,
-    "status": pl.String,
-    "agreement_type": pl.String,
-    "host_to": pl.String,
-    "plant_type": pl.String,
-    "project_id": pl.String,
-    "project_number": pl.String,
-    "gate": pl.String,
-}
 SNAP_SCHEMA = {
     "snapshot_id": pl.String,
     "source": pl.String,
@@ -214,158 +122,6 @@ LINK_SCHEMA = {
     "confidence": pl.Float64,
     "evidence": pl.String,
 }
-# transmission-side registers: a project's name and status come from these first
-TRANSMISSION = ("tec", "embedded")
-
-
-def http(url: str, headers: dict | None = None) -> bytes:
-    req = urllib.request.Request(
-        url, headers={"User-Agent": "gridline/0.1", **(headers or {})}
-    )
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return r.read()
-
-
-def published_from_name(name: str) -> date | None:
-    """'tec-register-19-november-2026.csv' -> 2026-11-19."""
-    name = re.sub(r"sept(?!ember)", "sep", name.lower())  # strptime has no "sept"
-    m = re.search(r"(\d{1,2})[-_ ]+([a-z]+)[-_ ]+(\d{4})", name)
-    if not m:
-        return None
-    for fmt in ("%d %B %Y", "%d %b %Y"):
-        try:
-            return datetime.strptime(" ".join(m.groups()), fmt).date()
-        except ValueError:
-            pass
-    return None
-
-
-def parse_date(s: str | None) -> date | None:
-    if not s:
-        return None
-    if s.isdigit() and 20000 <= int(s) <= 80000:
-        # Excel serial day that leaked into a CSV (SSEN "46336")
-        return date(1899, 12, 30) + timedelta(days=int(s))
-    # drop a time part: "2024-03-07T00:00:00+00:00", "17/07/2026 00:00"
-    s = re.split(r"[T ]", s.strip())[0]
-    for fmt in ("%Y-%m-%d", "%d/%m/%Y", "%d-%b-%Y", "%d/%m/%y"):
-        try:
-            return datetime.strptime(s, fmt).date()
-        except ValueError:
-            pass
-    # ponytail: unparseable dates become null; the raw file keeps the original text
-    return None
-
-
-def parse_num(s: str | None) -> float | None:
-    if not s:
-        return None
-    try:
-        value = float(s.replace(",", ""))
-    except ValueError:
-        # e.g. "TBC"; the raw file keeps the original text
-        return None
-    # NaN != NaN would fake a change on every diff
-    return value if math.isfinite(value) else None
-
-
-def read_rows(blob: bytes, cols: dict, required: set, what: str) -> Iterator[dict]:
-    """CSV rows as {our column: stripped text or None}, blank rows dropped.
-    Raises ValueError if a required column is missing."""
-    try:
-        text = blob.decode("utf-8-sig")
-    except UnicodeDecodeError:
-        text = blob.decode("cp1252")
-    reader = csv.DictReader(io.StringIO(text))
-    present = {cols.get(norm(h)) for h in reader.fieldnames or []}
-    missing = required - present
-    if missing:
-        raise ValueError(f"not a {what}: missing columns {sorted(missing)}")
-    for raw in reader:
-        r = dict.fromkeys(cols.values())
-        for k, v in raw.items():
-            col = cols.get(norm(k))
-            if col:
-                # two headers can map to one column (old + renamed date):
-                # a blank one must not wipe the filled one
-                r[col] = r[col] or (v or "").strip() or None
-        if any(r.values()):
-            yield r
-
-
-def parse_tec(blob: bytes) -> list[dict]:
-    """Parse one TEC register CSV. Raises ValueError if a required column is missing."""
-    rows = []
-    for r in read_rows(blob, COLS, REQUIRED, "TEC register"):
-        r = {**dict.fromkeys(ROW_SCHEMA), **r}
-        for c in NUM:
-            r[c] = parse_num(r[c])
-        r["effective_from"] = parse_date(r["effective_from"])
-        rows.append(r)
-    return rows
-
-
-def xlsx_csv(blob: bytes) -> bytes:
-    """An ECR workbook's 1 MW+ register sheet as CSV, so one parser reads both formats.
-    Older templates have one "Register" sheet; the header row is the one holding
-    "Customer Site" (rows above it are section titles)."""
-    book = fastexcel.read_excel(blob)
-    sheets = [s for s in book.sheet_names if "≥1MW" in s] or [
-        s for s in book.sheet_names if norm(s).startswith("register part 1")
-    ]
-    sheets = sheets or [s for s in book.sheet_names if norm(s) == "register"]
-    if not sheets:
-        raise ValueError(f"no register sheet in {book.sheet_names}")
-    df = book.load_sheet(sheets[0], header_row=None, dtypes="string").to_polars()
-    rows = [list(r) for r in df.iter_rows()]
-    top = next((i for i, r in enumerate(rows) if "customer site" in map(norm, r)), None)
-    if top is None:
-        raise ValueError(f"no Customer Site header in sheet {sheets[0]!r}")
-    out = io.StringIO()
-    csv.writer(out).writerows(rows[top:])
-    return out.getvalue().encode()
-
-
-def parse_ecr(blob: bytes) -> list[dict]:
-    """Parse one Embedded Capacity Register (CSV, or XLSX workbook) into ROW_SCHEMA rows."""
-    if blob[:4] == b"PK\x03\x04":
-        blob = xlsx_csv(blob)
-    rows = []
-    for r in read_rows(blob, ECR_COLS, ECR_REQUIRED, "Embedded Capacity Register"):
-        r = {k: None if norm(v) in MISSING else v for k, v in r.items()}
-        sources = [r.pop("plant_type"), r.pop("source_2"), r.pop("source_3")]
-        accepted = parse_num(r.pop("mw_accepted"))
-        # SPEN's one register covers two licence areas, and its GSP names can't always tell
-        # them apart: host_to records the Manweb rows (Merseyside, Cheshire, North Wales)
-        manweb = "manweb" in norm(r.pop("licence"))
-        row = {**dict.fromkeys(ROW_SCHEMA), **r}
-        row["plant_type"] = ";".join(filter(None, sources)) or None
-        row["host_to"] = "SP Manweb" if manweb else None
-        # spellings differ by DNO and by row ("ACCEPTED TO CONNECT", "Accepted To Connect")
-        row["status"] = r["status"] and r["status"].lower()
-        # SSEN's CSV rounds MW to 3 dp and its workbook doesn't: round both, or the
-        # switch from XLSX history to CSV would look like a capacity change
-        row["mw_connected"] = parse_num(r["mw_connected"])
-        if row["mw_connected"] is not None:
-            row["mw_connected"] = round(row["mw_connected"], 3)
-        accepted = None if accepted is None else round(accepted, 3)
-        # the register fills one capacity column per row, chosen by status
-        connected = row["status"] == "connected"
-        row["mw_total"] = row["mw_connected"] if connected else accepted
-        row["effective_from"] = parse_date(r["effective_from"])
-        # SSEN's "SSEN0001-1MW-CONNECTED" carries the status: keep the stable number.
-        # ponytail: Oct->Nov 2026 kept every number, but no row changed status that
-        # month; check the number survives connection once one does
-        if row["project_id"]:
-            row["project_id"] = re.sub(
-                r"-(1MW|50KW)-.*", "", row["project_id"], flags=re.IGNORECASE
-            )
-        rows.append(row)
-    return rows
-
-
-def read_tec(path: str | Path) -> list[dict]:
-    return parse_tec(Path(path).read_bytes())
 
 
 def raw(snap: dict) -> bytes:
@@ -472,107 +228,6 @@ def archive(
     )
 
 
-def ckan(api: str, pattern: str) -> list[tuple[str, date]]:
-    """(url, published) of each CSV resource whose file name contains `pattern`, oldest
-    first. Other files in the dataset are skipped, so a new guidance CSV can't stop the
-    archiver; a matching file that fails the checks still does."""
-    found, skipped = [], 0
-    for res in json.loads(http(api))["result"]["resources"]:
-        url = res["url"]
-        name = Path(urllib.parse.urlparse(url).path).name
-        is_csv = (res.get("format") or "").upper() == "CSV"
-        if not is_csv or pattern not in name.lower():
-            skipped += 1
-            continue
-        published = published_from_name(name)
-        if not published and res.get("last_modified"):
-            # ponytail: an old resource re-uploaded later would be dated by the upload;
-            # order by the month in its name if that ever happens
-            published = date.fromisoformat(res["last_modified"][:10])
-        if not published:
-            sys.exit(
-                f"{url}: no date in the file name and no last_modified, cannot order this release"
-            )
-        found.append((url, published))
-    print(f"{len(found)} files match {pattern!r}, {skipped} other resources skipped")
-    return sorted(found, key=lambda f: f[1])
-
-
-def apikey(env: str | None) -> dict:
-    """Opendatasoft auth header from ./.env or an env var (a repository secret in the Action)."""
-    key = env and secret(env)
-    return {"Authorization": f"Apikey {key}"} if key else {}
-
-
-def opendatasoft(dataset: str, key: str | None = None) -> list[tuple[str, date]]:
-    """The dataset's whole-table CSV export, dated by its last data change. A portal that
-    wants a login answers with the header only, which archive() refuses as 0 rows.
-    With `key` (an env var name) unset, the source is skipped with a notice."""
-    if key and not secret(key):
-        print(f"skip {dataset}: set {key} to fetch it")
-        return []
-    meta = json.loads(http(dataset, apikey(key)))["metas"]["default"]
-    return [
-        (
-            f"{dataset}/exports/csv?delimiter=%2C",
-            date.fromisoformat(meta["data_processed"][:10]),
-        )
-    ]
-
-
-# name -> how to find its releases (oldest first), parse them, and when it is stale
-SOURCES = {
-    "tec": {
-        "find": lambda: ckan(CKAN, "tec-register"),
-        "parse": parse_tec,
-        "stale_days": 14,  # NESO publishes about twice a week
-        "gone": "withdrawn",
-    },
-    "embedded": {
-        "find": lambda: ckan(EMBEDDED_CKAN, "embedded-register"),
-        "parse": parse_tec,
-        # ponytail: NESO doesn't state how often; the Nov 2026 file was 23 Nov, one day
-        # before its upload. Tighten once a few releases show the rhythm
-        "stale_days": 31,
-        "gone": "withdrawn",
-    },
-    "ssen": {
-        "find": lambda: ckan(SSEN_CKAN, "_1mw_"),  # ssen_ecr_part_1_1mw_<month>_csv.csv
-        "parse": parse_ecr,
-        "stale_days": 45,  # monthly, mid-month
-        # gone from a DNO register: often a reform move to Gate 1, not a cancellation
-        "gone": "removed_from_register",
-    },
-    "npg": {
-        "find": lambda: opendatasoft(NPG),  # the 1 MW and over register
-        "parse": parse_ecr,
-        "stale_days": 45,  # monthly, by the 10th working day
-        "gone": "removed_from_register",
-    },
-    "ukpn": {
-        "find": lambda: opendatasoft(UKPN, "UKPN_API_KEY"),
-        "key": "UKPN_API_KEY",
-        "parse": parse_ecr,
-        "stale_days": 45,
-        "gone": "removed_from_register",
-    },
-    "spen": {
-        "find": lambda: opendatasoft(SPEN, "SPEN_API_KEY"),  # rows carry `unique_id`
-        "key": "SPEN_API_KEY",
-        "parse": parse_ecr,
-        "stale_days": 45,
-        "gone": "removed_from_register",
-    },
-    "enwl": {  # SP Electricity North West
-        "find": lambda: opendatasoft(ENWL, "ENWL_API_KEY"),
-        "key": "ENWL_API_KEY",
-        "parse": parse_ecr,
-        "stale_days": 45,
-        "gone": "removed_from_register",
-    },
-}
-
-
 def fetch(sources: list[str] | None = None, force: bool = False) -> None:
     """Archive new releases of each source. One failing source doesn't stop the others;
     the run exits non-zero at the end, after the rest are archived."""
@@ -633,41 +288,6 @@ def check(today: date | None = None, sources: list[str] | None = None) -> None:
             stale.append(msg)
     if stale:
         sys.exit("stale: " + "; ".join(stale))
-
-
-def norm(s: str | None) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", (s or "").lower()).strip()
-
-
-def site_key(s: str | None) -> str:
-    """norm() without a trailing "GSP" or "Grid": "MELKSHAM GSP" -> "melksham"."""
-    words = norm(s).split()
-    while len(words) > 1 and words[-1] in ("gsp", "grid"):
-        words.pop()
-    return " ".join(words)
-
-
-@cache
-def gsp_rows() -> tuple[dict, ...]:
-    """reference/gsp.csv (name, gsp_id, dno): NESO's GSP lookup plus aliases for other
-    spellings, such as the codes SSEN used until Sept 2023 ("MELK" -> MELK_1)."""
-    path = REFERENCE / "gsp.csv"
-    if not path.exists():
-        return ()
-    with path.open(encoding="utf-8") as f:
-        return tuple(csv.DictReader(f))
-
-
-@cache
-def gsp_ids() -> dict[str, str]:
-    """site_key(name) -> GSP ID."""
-    return {site_key(r["name"]): r["gsp_id"] for r in gsp_rows()}
-
-
-def gsp(site: str | None) -> str:
-    """The GSP ID of a connection site, or its site_key() if the lookup doesn't know it."""
-    k = site_key(site)
-    return gsp_ids().get(k, k)
 
 
 def name_key(r: dict) -> str:
@@ -1208,20 +828,6 @@ NAME_STOP = set(
     "grid system systems co uk development developments array estate cva export import "
     "generating station facility hydro gas chp plant".split()
 )
-SITE_STOP = {
-    "gsp",
-    "grid",
-    "supply",
-    "point",
-    "substation",
-    "sub",
-    "bsp",
-    "primary",
-    "connection",
-    "node",
-    "new",
-    "ss",
-}
 # a customer name is sent to Jev only if it reads like an organisation: a private person's
 # name (some ECR rows name one) never leaves the machine. Unsure means dropped.
 COMPANY = re.compile(
@@ -1286,17 +892,6 @@ def techs(plant: str | None) -> set[str]:
     if "pumped" in out:
         out.discard("hydro")  # "Pumped Storage Hydro" is one kind, not two
     return out or {"other"}
-
-
-def site_gsp(site: str | None) -> str:
-    """GSP ID of a TEC connection site ("Melksham B 132kV Substation" -> MELK_1): the longest
-    leading run of words the GSP lookup knows, else the cleaned name."""
-    s = re.sub(r"\d+(\s?/\s?\d+)*\s?kv\b", " ", (site or "").lower())
-    words = [w for w in norm(s).split() if w not in SITE_STOP and not w.isdigit()]
-    for n in range(len(words), 0, -1):
-        if " ".join(words[:n]) in gsp_ids():
-            return gsp_ids()[" ".join(words[:n])]
-    return " ".join(words)
 
 
 def company(name: str | None) -> str | None:
@@ -1442,17 +1037,6 @@ def jev_request(t: dict, e: dict) -> str:
         sort_keys=True,
         default=str,
     )
-
-
-def secret(name: str) -> str | None:
-    """An API key from ./.env, else the environment. Never printed or logged."""
-    env = Path(".env")
-    if env.exists():
-        for line in env.read_text(encoding="utf-8-sig").splitlines():
-            key, sep, value = line.strip().removeprefix("export ").partition("=")
-            if sep and key.strip() == name and value.strip().strip("'\""):
-                return value.strip().strip("'\"")
-    return os.environ.get(name) or None
 
 
 def read_answers() -> dict[str, dict]:
@@ -1638,12 +1222,6 @@ DNO_AREA = {
     "enwl": "Electricity North West area",
     "nged": "NGED area",
 }
-
-
-@cache
-def gsp_dno() -> dict[str, str]:
-    """GSP ID -> the network company it feeds."""
-    return {r["gsp_id"]: r["dno"] for r in gsp_rows()}
 
 
 def technology(plant: str | None) -> str:

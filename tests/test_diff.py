@@ -8,6 +8,7 @@ PRO-002010 gets a second line with the same Project ID and blank Stage; one new 
 import csv
 import hashlib
 import json
+import sys
 from datetime import date
 from pathlib import Path
 
@@ -15,17 +16,33 @@ import polars as pl
 import pytest
 
 import gridline
-from gridline import (
-    archive,
-    build,
+from gridline import archive, build
+from gridline.parse import (
+    ROW_SCHEMA,
+    parse_date,
     parse_ecr,
     parse_num,
     parse_tec,
-    published_from_name,
     read_tec,
+)
+from gridline.reference import REFERENCE, gsp
+from gridline.sources import (
+    CKAN,
+    EMBEDDED_CKAN,
+    NPG,
+    SSEN_CKAN,
+    UKPN,
+    published_from_name,
+    secret,
 )
 
 FIX = Path(__file__).parent / "fixtures"
+
+
+def offline(monkeypatch, http):
+    """Serve every download from `http` instead of the network."""
+    monkeypatch.setattr("gridline.http", http)
+    monkeypatch.setattr("gridline.sources.http", http)
 
 
 def test_events_between_fixtures():
@@ -135,10 +152,9 @@ def test_parsing_guards(tmp_path, monkeypatch):
             ]
         }
     }
-    monkeypatch.setattr(
-        gridline,
-        "http",
-        lambda u, h=None: json.dumps(ckan).encode() if u == gridline.CKAN else real,
+    offline(
+        monkeypatch,
+        lambda u, h=None: json.dumps(ckan).encode() if u == CKAN else real,
     )
     gridline.fetch(["tec"])
     assert gridline.manifest()["published"].to_list() == [published_from_name(url)]
@@ -164,7 +180,7 @@ def test_archive_refuses_truncated_release(tmp_path, monkeypatch):
     assert gridline.manifest().height == 1
     archive(short, "short", published_from_name("1-december-2026"), force=True)
     assert gridline.manifest()["rows"].to_list() == [10, 2]
-    monkeypatch.setattr(gridline.sys, "argv", ["gridline", "backfill"])
+    monkeypatch.setattr(sys, "argv", ["gridline", "backfill"])
     with pytest.raises(SystemExit, match="usage"):
         gridline.main()
     # staleness: newest release is 1 Dec
@@ -178,7 +194,7 @@ def test_archive_refuses_truncated_release(tmp_path, monkeypatch):
 
 
 def row(**kw):
-    return {**dict.fromkeys(gridline.ROW_SCHEMA), "project_name": "P", **kw}
+    return {**dict.fromkeys(ROW_SCHEMA), "project_name": "P", **kw}
 
 
 def kinds(snaps):
@@ -267,9 +283,9 @@ def test_ssen_ecr(tmp_path, monkeypatch):
         None,
     )
     assert rows["SSEN0714"]["plant_type"].startswith("SOLAR;STORED ENERGY")
-    assert gridline.parse_date("46336") == date(2026, 11, 10)
-    assert gridline.parse_date("2024-03-07T00:00:00+00:00") == date(2024, 3, 7)
-    assert gridline.parse_date("17/07/2026 00:00") == date(2026, 7, 17)
+    assert parse_date("46336") == date(2026, 11, 10)
+    assert parse_date("2024-03-07T00:00:00+00:00") == date(2024, 3, 7)
+    assert parse_date("17/07/2026 00:00") == date(2026, 7, 17)
 
     # fetch: only the >=1 MW CSVs, oldest first, dated by last_modified
     url = "https://data-api.ssen.co.uk/dataset/x/resource/{}/download/{}".format
@@ -292,11 +308,11 @@ def test_ssen_ecr(tmp_path, monkeypatch):
         {"format": "CSV", "url": url(5, "embedded-capacity-register-attributes.csv")},
     ]
     blobs = {
-        gridline.SSEN_CKAN: json.dumps({"result": {"resources": res}}).encode(),
+        SSEN_CKAN: json.dumps({"result": {"resources": res}}).encode(),
         res[1]["url"]: nov,
         res[3]["url"]: oct_,
     }
-    monkeypatch.setattr(gridline, "http", lambda u, h=None: blobs[u])
+    offline(monkeypatch, lambda u, h=None: blobs[u])
     monkeypatch.chdir(tmp_path)
     gridline.fetch(["ssen"])
     assert gridline.manifest("ssen")["published"].to_list() == [
@@ -363,9 +379,9 @@ def test_npg_ecr(tmp_path, monkeypatch):
     assert all(r["effective_from"] is None for r in rows.values())
 
     meta = {"metas": {"default": {"data_processed": "2026-11-13T16:54:55+00:00"}}}
-    export = f"{gridline.NPG}/exports/csv?delimiter=%2C"
-    blobs = {gridline.NPG: json.dumps(meta).encode(), export: blob.splitlines()[0]}
-    monkeypatch.setattr(gridline, "http", lambda u, h=None: blobs[u])
+    export = f"{NPG}/exports/csv?delimiter=%2C"
+    blobs = {NPG: json.dumps(meta).encode(), export: blob.splitlines()[0]}
+    offline(monkeypatch, lambda u, h=None: blobs[u])
     monkeypatch.chdir(tmp_path)
     # a login-gated portal answers HTTP 200 with the header only
     with pytest.raises(SystemExit, match="0 data rows"):
@@ -374,14 +390,14 @@ def test_npg_ecr(tmp_path, monkeypatch):
     gridline.fetch(["npg"])
     # a real shrink (e.g. projects moved to Gate 1) is refused, then forced through
     blobs[export] = b"\r\n".join(blob.splitlines()[:4])
-    blobs[gridline.NPG] = json.dumps(meta).replace("11-13", "12-11").encode()
+    blobs[NPG] = json.dumps(meta).replace("11-13", "12-11").encode()
     with pytest.raises(SystemExit, match="under half"):
         gridline.fetch(["npg"])
-    monkeypatch.setattr(gridline.sys, "argv", ["gridline", "fetch", "--force", "npg"])
+    monkeypatch.setattr(sys, "argv", ["gridline", "fetch", "--force", "npg"])
     gridline.main()
     assert gridline.manifest("npg")["rows"].to_list() == [10, 3]
     # a crash inside one source is reported, not raised past the others
-    blobs[gridline.NPG] = b"[]"  # TypeError, not caught before
+    blobs[NPG] = b"[]"  # TypeError, not caught before
     with pytest.raises(SystemExit, match="npg: list indices"):
         gridline.fetch(["npg"])
 
@@ -399,8 +415,8 @@ def test_release_hosted_snapshot_wrong_hash_is_refused(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     blob = (FIX / "ssen-ecr-1mw-13-november-2026.xlsx").read_bytes()
     url = "https://github.com/o/r/releases/download/h/ssen-ecr-13-november-2026.xlsx"
-    monkeypatch.setattr(gridline, "http", lambda u, h=None: blob)
-    good = {"raw_path": url, "sha256": gridline.hashlib.sha256(blob).hexdigest()}
+    offline(monkeypatch, lambda u, h=None: blob)
+    good = {"raw_path": url, "sha256": hashlib.sha256(blob).hexdigest()}
     assert gridline.raw(good) == blob  # downloaded, verified, cached
     with pytest.raises(ValueError, match="sha256"):
         gridline.raw({"raw_path": url, "sha256": "0" * 64})
@@ -430,9 +446,9 @@ def test_key_gated_sources(tmp_path, monkeypatch):
 
     def http(url, headers=None):
         calls.append((url, headers))
-        return json.dumps(meta).encode() if url == gridline.UKPN else blob
+        return json.dumps(meta).encode() if url == UKPN else blob
 
-    monkeypatch.setattr(gridline, "http", http)
+    offline(monkeypatch, http)
     monkeypatch.delenv("UKPN_API_KEY", raising=False)
     gridline.fetch(["ukpn"])  # no key: skipped, not failed
     gridline.check(date(2026, 11, 24), ["ukpn"])
@@ -449,16 +465,16 @@ def test_key_gated_sources(tmp_path, monkeypatch):
     assert {h["Authorization"] for _, h in calls} == {"Apikey from-file"}
     monkeypatch.delenv("UKPN_API_KEY")
     Path(".env").write_text("# UKPN_API_KEY=old\n")
-    assert gridline.secret("UKPN_API_KEY") is None
+    assert secret("UKPN_API_KEY") is None
 
 
 def test_gsp_renamed_by_the_register_keeps_the_key():
     # SSEN switched from GSP codes to names in Oct 2023
-    assert gridline.gsp("MELK") == gridline.gsp("MELKSHAM GSP") == "MELK_1"
-    assert gridline.gsp("BERB2") == gridline.gsp("BERRYBURN GRID")  # not in NESO's list
+    assert gsp("MELK") == gsp("MELKSHAM GSP") == "MELK_1"
+    assert gsp("BERB2") == gsp("BERRYBURN GRID")  # not in NESO's list
     # SSEN's old BRAC is Braco, a different GSP from Braco West
-    assert gridline.gsp("BRAC") != gridline.gsp("BRACO WEST GRID")
-    assert gridline.gsp("Somewhere New GSP") == "somewhere new"  # unknown: its name
+    assert gsp("BRAC") != gsp("BRACO WEST GRID")
+    assert gsp("Somewhere New GSP") == "somewhere new"  # unknown: its name
     d1, d2 = date(2023, 9, 15), date(2023, 10, 15)
     site = {"project_name": "Rosebank Farm", "plant_type": "SOLAR", "mw_total": 5.0}
     old = [row(**site, connection_site="MELK")]
@@ -646,13 +662,13 @@ def saved_answers(monkeypatch, rows, p_same):
         bodies[hashlib.sha256(body.encode()).hexdigest()] = body
         return body
 
-    monkeypatch.setattr(gridline, "jev_request", record)
+    monkeypatch.setattr("gridline.jev_request", record)
     gridline.match(rows)
     answers = {
         h: {"p_same": p_same(json.loads(b)["state"]), "tokens": 1000}
         for h, b in bodies.items()
     }
-    monkeypatch.setattr(gridline, "read_answers", lambda: answers)
+    monkeypatch.setattr("gridline.read_answers", lambda: answers)
     return list(bodies.values())
 
 
@@ -661,8 +677,8 @@ def linked(edges):
 
 
 def test_match_tec_to_ecr(tmp_path, monkeypatch):
-    monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
-    monkeypatch.setattr(gridline, "OVERRIDES", tmp_path / "overrides.csv")
+    monkeypatch.setattr("gridline.ANSWERS", tmp_path / "jev_answers.csv")
+    monkeypatch.setattr("gridline.OVERRIDES", tmp_path / "overrides.csv")
     # no saved answers: rule links stand, the rest are possible, and the build still runs
     edges, possible, _, counts = gridline.match(MATCH_ROWS)
     assert linked(edges) == [
@@ -800,7 +816,7 @@ def test_spen_rows_match_on_their_side_of_the_border():
     rows = parse_ecr(blob)
     assert [r["host_to"] for r in rows] == [None, "SP Manweb"]
     spen = [
-        {**ver("spen", f"n:{i}", **{k: r[k] for k in r if k in gridline.ROW_SCHEMA})}
+        {**ver("spen", f"n:{i}", **{k: r[k] for k in r if k in ROW_SCHEMA})}
         for i, r in enumerate(rows)
     ]
     for host, want in (("SPT", "n:0"), ("NGET", "n:1")):
@@ -829,7 +845,7 @@ def test_match_quality():
 
     answers = gridline.read_answers()
     pairs = []
-    with (gridline.REFERENCE / "labels.csv").open(encoding="utf-8") as f:
+    with (REFERENCE / "labels.csv").open(encoding="utf-8") as f:
         for r in csv.DictReader(f):
             if r["unsure"]:
                 continue
@@ -887,15 +903,15 @@ def test_embedded_register(tmp_path, monkeypatch):
     url = "https://api.neso.energy/dataset/x/resource/y/download/embedded-register-23-november-2026.csv"
     res = [{"format": "CSV", "url": url}, {"format": "PDF", "url": "guidance.pdf"}]
     blobs = {
-        gridline.EMBEDDED_CKAN: json.dumps({"result": {"resources": res}}).encode(),
+        EMBEDDED_CKAN: json.dumps({"result": {"resources": res}}).encode(),
         url: blob,
     }
-    monkeypatch.setattr(gridline, "http", lambda u, h=None: blobs[u])
+    offline(monkeypatch, lambda u, h=None: blobs[u])
     monkeypatch.chdir(tmp_path)
     gridline.fetch(["embedded"])
     assert gridline.manifest("embedded")["published"].to_list() == [date(2026, 11, 23)]
     # its rows are matched to ECR rows like TEC rows: Clynelish Muir is in SSEN's north
-    monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
+    monkeypatch.setattr("gridline.ANSWERS", tmp_path / "jev_answers.csv")
     clynelish = ver("embedded", f"{r['project_id']}|", **r)
     ssen = ssen_ver(
         "CLYNELISH MUIR BESS",
