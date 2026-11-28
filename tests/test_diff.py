@@ -15,9 +15,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-import gridline
-from gridline import matching
+from gridline import cli, matching
 from gridline.archive import archive, check, fetch, manifest, raw
+from gridline.cli import diff, main
 from gridline.history import VERSION_SCHEMA, build
 from gridline.jev import jev_request, read_answers
 from gridline.matching import decide, match, rank, score
@@ -30,6 +30,7 @@ from gridline.parse import (
     read_tec,
 )
 from gridline.projects import assign_ids
+from gridline.queue import check_queue, queue_size, technology
 from gridline.reference import REFERENCE, gsp
 from gridline.sources import (
     CKAN,
@@ -187,7 +188,7 @@ def test_archive_refuses_truncated_release(tmp_path, monkeypatch):
     assert manifest()["rows"].to_list() == [10, 2]
     monkeypatch.setattr(sys, "argv", ["gridline", "backfill"])
     with pytest.raises(SystemExit, match="usage"):
-        gridline.main()
+        main()
     # staleness: newest release is 1 Dec
     check(date(2026, 12, 15), ["tec"])
     with pytest.raises(SystemExit, match="stale"):
@@ -324,7 +325,7 @@ def test_ssen_ecr(tmp_path, monkeypatch):
         date(2026, 10, 12),
         date(2026, 11, 13),
     ]
-    gridline.diff()
+    diff()
     ev = pl.read_parquet("data/event.parquet")
     assert set(ev["register"]) == {"ssen"}
     assert sorted(zip(ev["event_type"], ev["source_id"])) == [
@@ -341,13 +342,13 @@ def test_ssen_ecr(tmp_path, monkeypatch):
     assert links.height == pl.read_parquet("data/project.parquet").height == 13
     assert set(ev["project_id"]) <= set(links["project_id"])
     ledger = Path("archive/project_ids.csv").read_text()
-    gridline.diff()
+    diff()
     assert Path("archive/project_ids.csv").read_text() == ledger
     assert pl.read_parquet("data/project_link.parquet").equals(links)
     assert Path("data/event.csv").exists()
 
     # the website's JSON: every project, each with its rows and events nested
-    gridline.site()
+    cli.site()
     site = {
         f.stem: json.loads(f.read_text(encoding="utf-8"))
         for f in Path("web/data").glob("*.json")
@@ -399,7 +400,7 @@ def test_npg_ecr(tmp_path, monkeypatch):
     with pytest.raises(SystemExit, match="under half"):
         fetch(["npg"])
     monkeypatch.setattr(sys, "argv", ["gridline", "fetch", "--force", "npg"])
-    gridline.main()
+    main()
     assert manifest("npg")["rows"].to_list() == [10, 3]
     # a crash inside one source is reported, not raised past the others
     blobs[NPG] = b"[]"  # TypeError, not caught before
@@ -932,7 +933,7 @@ def test_embedded_register(tmp_path, monkeypatch):
 
 def test_technology_labels():
     """Real TEC plant types: pumped storage is not a battery and hydrogen is not hydro."""
-    label = gridline.technology
+    label = technology
     assert label("Pump Storage") == "pumped hydro"
     assert label("Energy Storage System") == "battery"
     assert label("Pump Storage;Wind Onshore") == "hybrid"
@@ -1015,7 +1016,7 @@ def test_queue_size():
         "tec": [date(2026, 11, 19)],
         "ssen": [date(2026, 8, 14), date(2026, 11, 13)],
     }
-    q = gridline.queue_size([*rows, old], ids, possible, releases)
+    q = queue_size([*rows, old], ids, possible, releases)
     assert sorted({r["month"] for r in q}) == [date(2026, 8, 1), date(2026, 11, 1)]
     # August: SSEN only (no TEC history yet), so nothing to count twice; September and
     # October are missing because the August release is over 45 days old by their ends
@@ -1051,12 +1052,10 @@ def test_queue_size():
 
     # nonsense fails the build
     with pytest.raises(SystemExit, match="ssen has no rows in North Scotland"):
-        gridline.queue_size(
-            [r for r in rows if r["key"] == "n:FARM"], ids, [], releases
-        )
+        queue_size([r for r in rows if r["key"] == "n:FARM"], ids, [], releases)
     bad = {**nov[0], "once_certain_mw": -1.0}
     with pytest.raises(SystemExit, match="out of order or negative"):
-        gridline.check_queue([bad])
+        check_queue([bad])
     bad = {**nov[0], "gate": "1", "once_certain_mw": 0.0, "once_possible_mw": 0.0}
     with pytest.raises(SystemExit, match="more than its regional lists hold"):
-        gridline.check_queue([bad])
+        check_queue([bad])
