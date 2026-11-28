@@ -23,13 +23,10 @@ import math
 import os
 import re
 import sys
-import time
-import urllib.error
 import urllib.parse
 import urllib.request
 from collections import Counter, defaultdict
 from collections.abc import Iterator
-from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, date, datetime, timedelta
 from functools import cache
 from pathlib import Path
@@ -486,19 +483,16 @@ def ckan(api: str, pattern: str) -> list[tuple[str, date]]:
 
 
 def apikey(env: str | None) -> dict:
-    """Opendatasoft auth header from an env var (a repository secret in the Action)."""
-    return (
-        {"Authorization": f"Apikey {os.environ[env]}"}
-        if os.environ.get(env or "")
-        else {}
-    )
+    """Opendatasoft auth header from ./.env or an env var (a repository secret in the Action)."""
+    key = env and secret(env)
+    return {"Authorization": f"Apikey {key}"} if key else {}
 
 
 def opendatasoft(dataset: str, key: str | None = None) -> list[tuple[str, date]]:
     """The dataset's whole-table CSV export, dated by its last data change. A portal that
     wants a login answers with the header only, which archive() refuses as 0 rows.
     With `key` (an env var name) unset, the source is skipped with a notice."""
-    if key and not os.environ.get(key):
+    if key and not secret(key):
         print(f"skip {dataset}: set {key} to fetch it")
         return []
     meta = json.loads(http(dataset, apikey(key)))["metas"]["default"]
@@ -611,7 +605,7 @@ def check(today: date | None = None, sources: list[str] | None = None) -> None:
     stale = []
     for name in sources or SOURCES:
         key = SOURCES[name].get("key")
-        if key and not os.environ.get(key):
+        if key and not secret(key):
             print(f"{name}: not checked, {key} is not set")
             continue
         snaps = manifest(name)
@@ -1161,22 +1155,11 @@ def projects(
 
 
 # Matching: a TEC row that connects through a DNO ("Embedded") and that DNO's ECR row for the
-# same project. Rules score each pair; TypeSafe's Jev model judges the unsure ones. Its answers
-# are committed in reference/jev_answers.csv, so a rebuild needs no key and gives the same links.
-JEV_URL = "https://api.typesafe.ai/v1/systemone"
+# same project. Rules score each pair; where TypeSafe's Jev model judged a pair before, its answer
+# (committed in reference/jev_answers.csv, keyed by the request's hash) counts too. Jev is no
+# longer asked, so a rebuild needs no key or network and gives the same links.
 JEV_MODEL = "jev-1.14.0"
 ANSWERS = REFERENCE / "jev_answers.csv"
-ANSWER_COLS = (
-    "request",
-    "model",
-    "asked",
-    "tec",
-    "ecr",
-    "p_different",
-    "p_related",
-    "p_same",
-    "tokens",
-)
 OVERRIDES = REFERENCE / "overrides.csv"
 POSSIBLE_SCHEMA = {
     "project_id": pl.String,  # the TEC row's project
@@ -1427,37 +1410,15 @@ def jev_request(t: dict, e: dict) -> str:
     )
 
 
-def jev_key() -> str | None:
-    """TYPESAFE_API_KEY from ./.env, else the environment. Never printed or logged."""
+def secret(name: str) -> str | None:
+    """An API key from ./.env, else the environment. Never printed or logged."""
     env = Path(".env")
     if env.exists():
         for line in env.read_text(encoding="utf-8-sig").splitlines():
-            name, sep, value = line.strip().removeprefix("export ").partition("=")
-            if (
-                sep
-                and name.strip() == "TYPESAFE_API_KEY"
-                and value.strip().strip("'\"")
-            ):
+            key, sep, value = line.strip().removeprefix("export ").partition("=")
+            if sep and key.strip() == name and value.strip().strip("'\""):
                 return value.strip().strip("'\"")
-    return os.environ.get("TYPESAFE_API_KEY") or None
-
-
-def jev_post(body: str, key: str) -> dict:
-    """One request; the key goes only in the Authorization header. Retries when rate-limited."""
-    req = urllib.request.Request(
-        JEV_URL,
-        data=body.encode(),
-        method="POST",
-        headers={"Authorization": f"Bearer {key}", "Content-Type": "application/json"},
-    )
-    for attempt in range(5):
-        try:
-            with urllib.request.urlopen(req, timeout=60) as r:
-                return json.load(r)
-        except urllib.error.HTTPError as err:
-            if err.code != 429 or attempt == 4:
-                raise RuntimeError(f"Jev answered HTTP {err.code}") from None
-            time.sleep(float(err.headers.get("retry-after") or 2**attempt))
+    return os.environ.get(name) or None
 
 
 def read_answers() -> dict[str, dict]:
@@ -1465,48 +1426,6 @@ def read_answers() -> dict[str, dict]:
         return {}
     with ANSWERS.open(encoding="utf-8", newline="") as f:
         return {r["request"]: r for r in csv.DictReader(f)}
-
-
-def jev_answers(asks: dict[str, tuple], answers: dict[str, dict]) -> int:
-    """Ask Jev about each {request hash: (tec ref, ecr ref, body)} not yet answered, add the
-    answers to `answers` and reference/jev_answers.csv. Returns how many were asked; 0 when
-    the key is missing (those pairs are decided by the rules alone)."""
-    todo = {h: a for h, a in asks.items() if h not in answers}
-    if not todo:
-        return 0
-    key = jev_key()
-    if not key:
-        print(
-            f"notice: TYPESAFE_API_KEY not set; {len(todo)} new pairs decided by rules only"
-        )
-        return 0
-    try:
-        with ThreadPoolExecutor(6) as pool:
-            got = pool.map(lambda a: jev_post(a[2], key), todo.values())
-            for (h, (tec, ecr, _)), out in zip(todo.items(), got):
-                p = out["answers"]["link_state"]["probabilities"]
-                answers[h] = {
-                    "request": h,
-                    "model": out["model"],
-                    "asked": date.today().isoformat(),
-                    "tec": tec,
-                    "ecr": ecr,
-                    "p_different": p["0"],
-                    "p_related": p["1"],
-                    "p_same": p["2"],
-                    "tokens": out["usage"]["input_tokens"],
-                }
-    finally:  # a failed request still keeps the answers already paid for
-        with ANSWERS.open("w", encoding="utf-8", newline="") as f:
-            w = csv.DictWriter(f, ANSWER_COLS, lineterminator="\n")
-            w.writeheader()
-            w.writerows(
-                sorted(
-                    answers.values(), key=lambda r: (r["tec"], r["ecr"], r["request"])
-                )
-            )
-    print(f"asked Jev about {len(todo)} pairs")
-    return len(todo)
 
 
 def decide(t: dict, e: dict, p_same: float | None) -> tuple[str | None, str, str]:
@@ -1521,7 +1440,7 @@ def decide(t: dict, e: dict, p_same: float | None) -> tuple[str | None, str, str
     why = f"rules {pts} ({why})"
     if p_same is None:
         out, method = {"link": "link", "maybe": "possible"}.get(r), "rule"
-        why += "; rules only, Jev not asked"
+        why += "; rules only, no saved Jev answer"
     else:
         why += f"; Jev P(same) {p_same:.2f}"
         out = {
@@ -1605,7 +1524,10 @@ def match(versions: list[dict]) -> tuple[list[tuple], list[tuple], set, dict]:
             # two rows with the same fields send the same request: one answer serves both
             h = hashes[ref(t), ref(e)] = hashlib.sha256(body.encode()).hexdigest()
             asks[h] = (ref(t), ref(e), body)
-    new = jev_answers(asks, answers)
+    # Jev is no longer asked: a pair without a saved answer is decided by the rules
+    new = len(asks.keys() - answers.keys())
+    if new:
+        print(f"notice: {new} pairs have no saved Jev answer, so the rules decide them")
     found = []
     for t, e in pairs:
         a = answers.get(hashes.get((ref(t), ref(e))))
@@ -1637,7 +1559,7 @@ def match(versions: list[dict]) -> tuple[list[tuple], list[tuple], set, dict]:
         "tec rows": len(tec),
         "pairs scored": len(pairs),
         "jev questions": len(asks),
-        "jev asked now": new,
+        "jev unanswered": new,
         "jev tokens": sum(int(answers[h]["tokens"]) for h in asks if h in answers),
     }
     return edges, possible, {b for x in apart for b in x}, counts
