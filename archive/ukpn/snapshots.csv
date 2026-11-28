@@ -1,2 +1,3 @@
 snapshot_id,source,fetched_at,published,sha256,raw_path,rows
 ae2c3d0774e0,https://ukpowernetworks.opendatasoft.com/api/explore/v2.1/catalog/datasets/ukpn-embedded-capacity-register/exports/csv?delimiter=%2C,2026-11-28T03:24:37.415203,2026-11-13,ae2c3d0774e0f679f7d4c742f04ebff49137058952c682e3c9a7c694f67361ff,archive/ukpn/ae2c3d0774e0f679f7d4c742f04ebff49137058952c682e3c9a7c694f67361ff.csv,1028
+27747ddeef4e,https://ukpowernetworks.opendatasoft.com/api/explore/v2.1/catalog/datasets/ukpn-embedded-capacity-register/exports/csv?delimiter=%2C,2026-11-28T15:46:12.793047,2026-11-13,27747ddeef4ed866d4d9b228a74b2d2999c305b28ac5a4b164cc3dad322a20b5,archive/ukpn/27747ddeef4ed866d4d9b228a74b2d2999c305b28ac5a4b164cc3dad322a20b5.csv,1028
