@@ -597,15 +597,24 @@ MATCH_ROWS = [
 ]
 
 
-def jev_reply(p_same, p_related=None):
-    """A Jev answer as the API returns it."""
-    p_related = 1 - p_same if p_related is None else p_related
-    probs = {"0": round(1 - p_same - p_related, 2), "1": p_related, "2": p_same}
-    return {
-        "model": gridline.JEV_MODEL,
-        "usage": {"input_tokens": 1000},
-        "answers": {"link_state": {"probabilities": probs}},
+def saved_answers(monkeypatch, rows, p_same):
+    """Jev's saved answers for every pair match() looks up, with P(same) from
+    p_same(request state). Returns the distinct request bodies."""
+    bodies, real = {}, gridline.jev_request
+
+    def record(t, e):
+        body = real(t, e)
+        bodies[hashlib.sha256(body.encode()).hexdigest()] = body
+        return body
+
+    monkeypatch.setattr(gridline, "jev_request", record)
+    gridline.match(rows)
+    answers = {
+        h: {"p_same": p_same(json.loads(b)["state"]), "tokens": 1000}
+        for h, b in bodies.items()
     }
+    monkeypatch.setattr(gridline, "read_answers", lambda: answers)
+    return list(bodies.values())
 
 
 def linked(edges):
@@ -615,8 +624,7 @@ def linked(edges):
 def test_match_tec_to_ecr(tmp_path, monkeypatch):
     monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
     monkeypatch.setattr(gridline, "OVERRIDES", tmp_path / "overrides.csv")
-    # no key: rule links stand, the rest are possible, and the build still runs
-    monkeypatch.setattr(gridline, "jev_key", lambda: None)
+    # no saved answers: rule links stand, the rest are possible, and the build still runs
     edges, possible, _, counts = gridline.match(MATCH_ROWS)
     assert linked(edges) == [
         (
@@ -627,32 +635,25 @@ def test_match_tec_to_ecr(tmp_path, monkeypatch):
         ("Beinn an Tuirc 2|", "n:BEINN AN TUIRC 2", "rule"),
         ("Beinn an Tuirc 3|", "n:BEINN AN TUIRC 3 WINDFARM", "rule"),
     ]
-    assert counts["jev asked now"] == 0 and not (tmp_path / "jev_answers.csv").exists()
+    assert counts["jev unanswered"] > 0 and not (tmp_path / "jev_answers.csv").exists()
     novar = [x for x in possible if x[0][1] == "Novar 2 Wind Farm|"]
     assert [(x[1][1], x[2]) for x in novar] == [("n:NOVAR 2 WIND FARM", None)]
     assert "rules only" in novar[0][3] and "TEC row not started" in novar[0][3]
 
-    # with a key: Jev is asked once per pair, and its answers are kept for the next build
-    calls = []
-
-    def fake_post(body, key):
-        calls.append(json.loads(body))
-        return jev_reply(0.95, 0.03)
-
-    monkeypatch.setattr(gridline, "jev_key", lambda: "test-key")
-    monkeypatch.setattr(gridline, "jev_post", fake_post)
+    # with saved answers: Jev's P(same) counts
+    sent = [
+        json.loads(b)["state"]
+        for b in saved_answers(monkeypatch, MATCH_ROWS, lambda s: 0.95)
+    ]
     edges, possible, _, counts = gridline.match(MATCH_ROWS)
-    asked = len(calls)
-    assert asked == counts["jev asked now"] > 0
-    # a person's name is never sent; a company's is
-    sent = [c["state"]["ecr"].get("customer") for c in calls]
-    assert "ADTEK LTD" in sent and "JOHN SMITH" not in sent
-    assert "test-key" not in (tmp_path / "jev_answers.csv").read_text()
+    assert counts["jev unanswered"] == 0
+    # a person's name is never in a request; a company's is
+    customers = [s["ecr"].get("customer") for s in sent]
+    assert "ADTEK LTD" in customers and "JOHN SMITH" not in customers
     # even at P(same) 0.95 the built Novar is not linked to the new scheme
     assert [x[2] for x in possible if x[0][1] == "Novar 2 Wind Farm|"] == [0.95]
     assert "n:NOVAR 2 WIND FARM" not in {b[1] for _, b, *_ in edges}
-    # cached answers: a rebuild makes no request at all, and gives the same links
-    monkeypatch.setattr(gridline, "jev_post", lambda *a: pytest.fail("network call"))
+    # a rebuild gives the same links
     assert linked(gridline.match(MATCH_ROWS)[0]) == linked(edges)
 
     # overrides beat rules and Jev; one that names no row stops the build
@@ -678,19 +679,15 @@ def test_match_tec_to_ecr(tmp_path, monkeypatch):
         gridline.match(MATCH_ROWS)
 
 
-def test_each_ecr_row_goes_to_its_best_match(tmp_path, monkeypatch):
+def test_each_ecr_row_goes_to_its_best_match(monkeypatch):
     """Two batteries at one GSP: Jev is a little surer of the crossed pair, but the names decide."""
-    monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
-    monkeypatch.setattr(gridline, "jev_key", lambda: "test-key")
 
-    def fake_post(body, key):
-        b = json.loads(body)["state"]
-        crossed = ("west" in b["tec"]["name"].lower()) != (
-            "west" in b["ecr"]["name"].lower()
+    def p_same(s):
+        crossed = ("west" in s["tec"]["name"].lower()) != (
+            "west" in s["ecr"]["name"].lower()
         )
-        return jev_reply(0.96 if crossed else 0.87)
+        return 0.96 if crossed else 0.87
 
-    monkeypatch.setattr(gridline, "jev_post", fake_post)
     site = "Braco West 275/33kV GSP Substation"
     rows = [
         tec_ver(
@@ -722,23 +719,15 @@ def test_each_ecr_row_goes_to_its_best_match(tmp_path, monkeypatch):
             plant_type="STORED ENERGY",
         ),
     ]
+    saved_answers(monkeypatch, rows, p_same)
     assert [(a, b) for a, b, _ in linked(gridline.match(rows)[0])] == [
         ("Braco Battery|", "n:BRACO BATTERY"),
         ("Braco West BESS|", "n:BRACO WEST BESS"),
     ]
 
 
-def test_rows_with_the_same_fields_share_one_answer(tmp_path, monkeypatch):
-    """Two ECR rows alike in every field Jev sees send one request; both pairs get its answer."""
-    monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
-    monkeypatch.setattr(gridline, "jev_key", lambda: "test-key")
-    posts = []
-
-    def fake_post(body, key):
-        posts.append(body)
-        return jev_reply(0.6)
-
-    monkeypatch.setattr(gridline, "jev_post", fake_post)
+def test_rows_with_the_same_fields_share_one_answer(monkeypatch):
+    """Two ECR rows alike in every field Jev saw make one request; both pairs get its answer."""
     tec = tec_ver(
         "Kincorth BESS",
         "Craigiebuckler GSP",
@@ -754,27 +743,10 @@ def test_rows_with_the_same_fields_share_one_answer(tmp_path, monkeypatch):
         plant_type="STORED ENERGY",
     )
     two = {**one, "key": "n:KINCORTH#2"}
+    assert len(saved_answers(monkeypatch, [tec, one, two], lambda s: 0.6)) == 1
     edges, possible, _, _ = gridline.match([tec, one, two])
-    assert len(posts) == 1
     probs = [x[3] for x in edges] + [x[2] for x in possible]
     assert probs == [0.6, 0.6]
-
-
-def test_answers_survive_a_failed_request(tmp_path, monkeypatch):
-    """Answers cost money: those that arrived are saved even when a later request fails."""
-    monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
-    monkeypatch.setattr(gridline, "OVERRIDES", tmp_path / "overrides.csv")
-    monkeypatch.setattr(gridline, "jev_key", lambda: "test-key")
-
-    def fake_post(body, key):
-        if "BEINN AN TUIRC 3" in body:
-            raise RuntimeError("Jev answered HTTP 500")
-        return jev_reply(0.9)
-
-    monkeypatch.setattr(gridline, "jev_post", fake_post)
-    with pytest.raises(RuntimeError):
-        gridline.match(MATCH_ROWS)
-    assert len(gridline.read_answers()) > 0
 
 
 def test_match_quality():
@@ -860,7 +832,6 @@ def test_embedded_register(tmp_path, monkeypatch):
     assert gridline.manifest("embedded")["published"].to_list() == [date(2026, 11, 23)]
     # its rows are matched to ECR rows like TEC rows: Clynelish Muir is in SSEN's north
     monkeypatch.setattr(gridline, "ANSWERS", tmp_path / "jev_answers.csv")
-    monkeypatch.setattr(gridline, "jev_key", lambda: None)
     clynelish = ver("embedded", f"{r['project_id']}|", **r)
     ssen = ssen_ver(
         "CLYNELISH MUIR BESS",

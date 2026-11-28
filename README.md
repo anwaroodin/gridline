@@ -174,9 +174,9 @@ project has one Gridline ID across registers. Every step runs on each rebuild:
 3. **Rules.** Points for name similarity (up to 4), the same GSP (1.5), capacity within 10% (1.5)
    or 25% (0.7) and the same company (1). A different phase number (*Farm 2* and *Farm 3*) takes
    3 off. 6 or more is a rule link, 4 to 6 is unsure.
-4. **Jev.** Unsure pairs, and rule links, go to TypeSafe's Jev model (`jev-1.14.0`), which
-   returns how likely the two rows are the same project, a related one (another phase, an
-   extension) or a different one. Only register fields are sent: names, sites, technology,
+4. **Jev.** Unsure pairs, and rule links, were judged by TypeSafe's Jev model (`jev-1.14.0`),
+   which returned how likely the two rows are the same project, a related one (another phase, an
+   extension) or a different one. Only register fields were sent: names, sites, technology,
    MW, status, dates, the network, and the customer only when it looks like a company. No IDs
    and no person's name. A rule link stays a link at P(same) 0.5 or more; an unsure pair
    becomes a link at 0.9 or more and is dropped under 0.3. Anything in between is a **possible
@@ -192,9 +192,8 @@ project has one Gridline ID across registers. Every step runs on each rebuild:
    older ID wins.
 
 Jev's answers are kept in [`reference/jev_answers.csv`](reference/jev_answers.csv), keyed by the
-sha256 of the exact request, so each pair is asked once and a rebuild needs no key and no network.
-Set `TYPESAFE_API_KEY` (in `.env` or the environment; a repository secret for the daily Action)
-to ask about new pairs. Without it, new pairs are decided by the rules alone and their evidence
+sha256 of the exact request, so a rebuild needs no key and no network. Jev is no longer asked
+about new pairs: a pair without a saved answer is decided by the rules alone, and its evidence
 says so.
 
 ### Corrections
