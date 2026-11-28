@@ -16,7 +16,8 @@ import polars as pl
 import pytest
 
 import gridline
-from gridline import archive, build
+from gridline.archive import archive, check, fetch, manifest, raw
+from gridline.history import VERSION_SCHEMA, build
 from gridline.parse import (
     ROW_SCHEMA,
     parse_date,
@@ -41,7 +42,7 @@ FIX = Path(__file__).parent / "fixtures"
 
 def offline(monkeypatch, http):
     """Serve every download from `http` instead of the network."""
-    monkeypatch.setattr("gridline.http", http)
+    monkeypatch.setattr("gridline.archive.http", http)
     monkeypatch.setattr("gridline.sources.http", http)
 
 
@@ -156,17 +157,17 @@ def test_parsing_guards(tmp_path, monkeypatch):
         monkeypatch,
         lambda u, h=None: json.dumps(ckan).encode() if u == CKAN else real,
     )
-    gridline.fetch(["tec"])
-    assert gridline.manifest()["published"].to_list() == [published_from_name(url)]
+    fetch(["tec"])
+    assert manifest()["published"].to_list() == [published_from_name(url)]
     # an unrelated CSV in the dataset is skipped, not fatal
     guide = "https://x/download/tec-guidance-notes.csv"
     ckan["result"]["resources"].insert(0, {"format": "CSV", "url": guide})
-    gridline.fetch(["tec"])
-    assert gridline.manifest().height == 1
+    fetch(["tec"])
+    assert manifest().height == 1
     # no date anywhere -> clear exit instead of a crash
     ckan["result"]["resources"][-1]["url"] = "https://x/download/tec-register.csv"
     with pytest.raises(SystemExit, match="no date"):
-        gridline.fetch(["tec"])
+        fetch(["tec"])
 
 
 def test_archive_refuses_truncated_release(tmp_path, monkeypatch):
@@ -177,16 +178,16 @@ def test_archive_refuses_truncated_release(tmp_path, monkeypatch):
     short = b"".join(real.splitlines(keepends=True)[:3])
     with pytest.raises(SystemExit, match="under half"):
         archive(short, "short", published_from_name("1-december-2026"))
-    assert gridline.manifest().height == 1
+    assert manifest().height == 1
     archive(short, "short", published_from_name("1-december-2026"), force=True)
-    assert gridline.manifest()["rows"].to_list() == [10, 2]
+    assert manifest()["rows"].to_list() == [10, 2]
     monkeypatch.setattr(sys, "argv", ["gridline", "backfill"])
     with pytest.raises(SystemExit, match="usage"):
         gridline.main()
     # staleness: newest release is 1 Dec
-    gridline.check(date(2026, 12, 15), ["tec"])
+    check(date(2026, 12, 15), ["tec"])
     with pytest.raises(SystemExit, match="stale"):
-        gridline.check(date(2026, 12, 16), ["tec"])
+        check(date(2026, 12, 16), ["tec"])
     # Project ID column renamed: refuse rather than re-key every row by name
     no_ids = real.replace(b"Project ID", b"Official Project Ref")
     with pytest.raises(SystemExit, match="no Project IDs"):
@@ -314,8 +315,8 @@ def test_ssen_ecr(tmp_path, monkeypatch):
     }
     offline(monkeypatch, lambda u, h=None: blobs[u])
     monkeypatch.chdir(tmp_path)
-    gridline.fetch(["ssen"])
-    assert gridline.manifest("ssen")["published"].to_list() == [
+    fetch(["ssen"])
+    assert manifest("ssen")["published"].to_list() == [
         date(2026, 10, 12),
         date(2026, 11, 13),
     ]
@@ -385,21 +386,21 @@ def test_npg_ecr(tmp_path, monkeypatch):
     monkeypatch.chdir(tmp_path)
     # a login-gated portal answers HTTP 200 with the header only
     with pytest.raises(SystemExit, match="0 data rows"):
-        gridline.fetch(["npg"])
+        fetch(["npg"])
     blobs[export] = blob
-    gridline.fetch(["npg"])
+    fetch(["npg"])
     # a real shrink (e.g. projects moved to Gate 1) is refused, then forced through
     blobs[export] = b"\r\n".join(blob.splitlines()[:4])
     blobs[NPG] = json.dumps(meta).replace("11-13", "12-11").encode()
     with pytest.raises(SystemExit, match="under half"):
-        gridline.fetch(["npg"])
+        fetch(["npg"])
     monkeypatch.setattr(sys, "argv", ["gridline", "fetch", "--force", "npg"])
     gridline.main()
-    assert gridline.manifest("npg")["rows"].to_list() == [10, 3]
+    assert manifest("npg")["rows"].to_list() == [10, 3]
     # a crash inside one source is reported, not raised past the others
     blobs[NPG] = b"[]"  # TypeError, not caught before
     with pytest.raises(SystemExit, match="npg: list indices"):
-        gridline.fetch(["npg"])
+        fetch(["npg"])
 
 
 def test_ssen_xlsx_matches_csv():
@@ -417,9 +418,9 @@ def test_release_hosted_snapshot_wrong_hash_is_refused(tmp_path, monkeypatch):
     url = "https://github.com/o/r/releases/download/h/ssen-ecr-13-november-2026.xlsx"
     offline(monkeypatch, lambda u, h=None: blob)
     good = {"raw_path": url, "sha256": hashlib.sha256(blob).hexdigest()}
-    assert gridline.raw(good) == blob  # downloaded, verified, cached
+    assert raw(good) == blob  # downloaded, verified, cached
     with pytest.raises(ValueError, match="sha256"):
-        gridline.raw({"raw_path": url, "sha256": "0" * 64})
+        raw({"raw_path": url, "sha256": "0" * 64})
     assert sorted(p.name for p in (tmp_path / "data" / "cache").iterdir()) == [
         good["sha256"]
     ]
@@ -450,18 +451,18 @@ def test_key_gated_sources(tmp_path, monkeypatch):
 
     offline(monkeypatch, http)
     monkeypatch.delenv("UKPN_API_KEY", raising=False)
-    gridline.fetch(["ukpn"])  # no key: skipped, not failed
-    gridline.check(date(2026, 11, 24), ["ukpn"])
-    assert calls == [] and gridline.manifest("ukpn") is None
+    fetch(["ukpn"])  # no key: skipped, not failed
+    check(date(2026, 11, 24), ["ukpn"])
+    assert calls == [] and manifest("ukpn") is None
     monkeypatch.setenv("UKPN_API_KEY", "secret-123")
-    gridline.fetch(["ukpn"])
+    fetch(["ukpn"])
     assert {h["Authorization"] for _, h in calls} == {"Apikey secret-123"}
-    assert "secret-123" not in gridline.manifest("ukpn")["source"][0]
+    assert "secret-123" not in manifest("ukpn")["source"][0]
 
     # a key in ./.env counts and beats the environment; a commented-out one doesn't
     calls.clear()
     Path(".env").write_text('# UKPN_API_KEY=old\nexport UKPN_API_KEY="from-file"\n')
-    gridline.fetch(["ukpn"], force=True)
+    fetch(["ukpn"], force=True)
     assert {h["Authorization"] for _, h in calls} == {"Apikey from-file"}
     monkeypatch.delenv("UKPN_API_KEY")
     Path(".env").write_text("# UKPN_API_KEY=old\n")
@@ -578,7 +579,7 @@ def test_project_ids_are_stable():
 
 def ver(register, key, **kw):
     """A register row's only version, as diff() hands it to match()."""
-    v = {**dict.fromkeys(gridline.VERSION_SCHEMA), "register": register, "key": key}
+    v = {**dict.fromkeys(VERSION_SCHEMA), "register": register, "key": key}
     return {**v, "valid_from": date(2026, 11, 19), **kw}
 
 
@@ -908,8 +909,8 @@ def test_embedded_register(tmp_path, monkeypatch):
     }
     offline(monkeypatch, lambda u, h=None: blobs[u])
     monkeypatch.chdir(tmp_path)
-    gridline.fetch(["embedded"])
-    assert gridline.manifest("embedded")["published"].to_list() == [date(2026, 11, 23)]
+    fetch(["embedded"])
+    assert manifest("embedded")["published"].to_list() == [date(2026, 11, 23)]
     # its rows are matched to ECR rows like TEC rows: Clynelish Muir is in SSEN's north
     monkeypatch.setattr("gridline.ANSWERS", tmp_path / "jev_answers.csv")
     clynelish = ver("embedded", f"{r['project_id']}|", **r)
