@@ -10,14 +10,14 @@ from datetime import date
 from helpers import FIX
 
 from gridline.history import build
-from gridline.parse import ROW_SCHEMA, parse_ecr, read_tec
+from gridline.parse import ROW_SCHEMA, parse_ecr, parse_tec
 from gridline.reference import gsp
 from gridline.sources import published_from_name
 
 
 def test_events_between_fixtures():
     snaps = [
-        (p.stem, published_from_name(p.name), read_tec(p))
+        (p.stem, published_from_name(p.name), parse_tec(p.read_bytes()))
         for p in sorted(
             FIX.glob("tec-register-*.csv"), key=lambda p: published_from_name(p.name)
         )
@@ -88,7 +88,7 @@ def test_stage_split_stays_one_project():
     Stage; on 23 Nov the same Project ID has Stage 1 (1,365 MW, Built) and Stage 2
     (1,400 MW, Scoping)."""
     snaps = [
-        (p.stem, published_from_name(p.name), read_tec(p))
+        (p.stem, published_from_name(p.name), parse_tec(p.read_bytes()))
         for p in sorted(FIX.glob("tec-stage-split-*.csv"))
     ]
     events, _ = build(snaps)

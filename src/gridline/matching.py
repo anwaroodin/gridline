@@ -267,15 +267,15 @@ def match(versions: list[dict]) -> tuple[list[tuple], list[tuple], set, dict]:
     ]
     answers = read_answers()
     ref = lambda r: f"{r['register']}:{r['key']}"
-    asks, hashes = {}, {}
-    for t, e in pairs:
-        if asked(t, e):
-            body = jev_request(t, e)
-            # two rows with the same fields send the same request: one answer serves both
-            h = hashes[ref(t), ref(e)] = hashlib.sha256(body.encode()).hexdigest()
-            asks[h] = (ref(t), ref(e), body)
+    # two rows with the same fields make the same request: one saved answer serves both
+    hashes = {
+        (ref(t), ref(e)): hashlib.sha256(jev_request(t, e).encode()).hexdigest()
+        for t, e in pairs
+        if asked(t, e)
+    }
+    questions = set(hashes.values())
     # Jev is no longer asked: a pair without a saved answer is decided by the rules
-    new = len(asks.keys() - answers.keys())
+    new = len(questions - answers.keys())
     if new:
         print(f"notice: {new} pairs have no saved Jev answer, so the rules decide them")
     found = []
@@ -308,8 +308,10 @@ def match(versions: list[dict]) -> tuple[list[tuple], list[tuple], set, dict]:
     counts = {
         "tec rows": len(tec),
         "pairs scored": len(pairs),
-        "jev questions": len(asks),
+        "jev questions": len(questions),
         "jev unanswered": new,
-        "jev tokens": sum(int(answers[h]["tokens"]) for h in asks if h in answers),
+        "jev tokens": sum(
+            int(answers[h]["tokens"]) for h in questions & answers.keys()
+        ),
     }
     return edges, possible, {b for x in apart for b in x}, counts

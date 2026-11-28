@@ -6,7 +6,6 @@ import math
 import re
 from collections.abc import Iterator
 from datetime import date, datetime, timedelta
-from pathlib import Path
 
 import fastexcel
 import polars as pl
@@ -185,11 +184,14 @@ def parse_ecr(blob: bytes) -> list[dict]:
     """Parse one Embedded Capacity Register (CSV, or XLSX workbook) into ROW_SCHEMA rows."""
     if blob[:4] == b"PK\x03\x04":
         blob = xlsx_csv(blob)
+    # SSEN's CSV rounds MW to 3 dp and its workbook doesn't: round both, or the switch
+    # from XLSX history to CSV would look like a capacity change
+    mw = lambda x: None if x is None else round(x, 3)
     rows = []
     for r in read_rows(blob, ECR_COLS, ECR_REQUIRED, "Embedded Capacity Register"):
         r = {k: None if norm(v) in MISSING else v for k, v in r.items()}
         sources = [r.pop("plant_type"), r.pop("source_2"), r.pop("source_3")]
-        accepted = parse_num(r.pop("mw_accepted"))
+        accepted = mw(parse_num(r.pop("mw_accepted")))
         # SPEN's one register covers two licence areas, and its GSP names can't always tell
         # them apart: host_to records the Manweb rows (Merseyside, Cheshire, North Wales)
         manweb = "manweb" in norm(r.pop("licence"))
@@ -198,12 +200,7 @@ def parse_ecr(blob: bytes) -> list[dict]:
         row["host_to"] = "SP Manweb" if manweb else None
         # spellings differ by DNO and by row ("ACCEPTED TO CONNECT", "Accepted To Connect")
         row["status"] = r["status"] and r["status"].lower()
-        # SSEN's CSV rounds MW to 3 dp and its workbook doesn't: round both, or the
-        # switch from XLSX history to CSV would look like a capacity change
-        row["mw_connected"] = parse_num(r["mw_connected"])
-        if row["mw_connected"] is not None:
-            row["mw_connected"] = round(row["mw_connected"], 3)
-        accepted = None if accepted is None else round(accepted, 3)
+        row["mw_connected"] = mw(parse_num(r["mw_connected"]))
         # the register fills one capacity column per row, chosen by status
         connected = row["status"] == "connected"
         row["mw_total"] = row["mw_connected"] if connected else accepted
@@ -217,10 +214,6 @@ def parse_ecr(blob: bytes) -> list[dict]:
             )
         rows.append(row)
     return rows
-
-
-def read_tec(path: str | Path) -> list[dict]:
-    return parse_tec(Path(path).read_bytes())
 
 
 def norm(s: str | None) -> str:

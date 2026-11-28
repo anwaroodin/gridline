@@ -17,12 +17,13 @@ SITE = Path("web/data")  # the JSON the website is built from, gitignored
 
 
 def save(name: str, rows: list | pl.DataFrame, schema: dict) -> None:
+    """data/<name>.parquet and .csv. `rows` are dicts, or tuples in the schema's order."""
     DATA.mkdir(parents=True, exist_ok=True)
-    df = (
-        rows
-        if isinstance(rows, pl.DataFrame)
-        else pl.DataFrame(rows, schema=schema, orient="row")
-    )
+    if isinstance(rows, pl.DataFrame):
+        df = rows
+    else:
+        rows = [[r[c] for c in schema] if isinstance(r, dict) else r for r in rows]
+        df = pl.DataFrame(rows, schema=schema, orient="row")
     df.write_parquet(DATA / f"{name}.parquet")
     df.write_csv(DATA / f"{name}.csv")
     print(f"wrote {DATA / name}.parquet and .csv ({df.height} rows)")
@@ -60,13 +61,13 @@ def diff() -> None:
     print(f"matching: {len(edges)} links, {len(rows)} possible matches")
     save("source_snapshot", pl.concat(all_snaps), SNAP_SCHEMA)
     save("possible_match", rows, POSSIBLE_SCHEMA)
-    save("project", [[p[c] for c in PROJECT_SCHEMA] for p in project], PROJECT_SCHEMA)
-    save("project_link", [[x[c] for c in LINK_SCHEMA] for x in links], LINK_SCHEMA)
+    save("project", project, PROJECT_SCHEMA)
+    save("project_link", links, LINK_SCHEMA)
     releases = defaultdict(list)
     for s in pl.concat(all_snaps).iter_rows(named=True):
         releases[s["register"]].append(s["published"])
     queue = queue_size(versions, ids, possible, releases)
-    save("queue_size", [[r[c] for c in QUEUE_SCHEMA] for r in queue], QUEUE_SCHEMA)
+    save("queue_size", queue, QUEUE_SCHEMA)
     now = [r for r in queue if r["month"] == queue[-1]["month"]]
     gw = lambda c: f"{sum(r[c] for r in now) / 1000:.1f}"
     print(
