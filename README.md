@@ -156,7 +156,7 @@ Columns of the project tables:
 | `gate_assigned` | the Gate column was set or changed (Gate 1 / Gate 2 under connections reform) |
 | `connected` | MW Connected (ECR: already-connected capacity) rose above 0 for the first time |
 
-Every event and version carries `project_id` (the Gridline ID), `register` (`tec`, `embedded`, `ssen`, `npg`), `key`, `source_id` (the register's own ID, such as a TEC Project ID or SSEN Unique ID) and `low_confidence`; events also carry `project_number`, `old_value` and `new_value`.
+Every event and version carries `project_id` (the Gridline ID), `register` (`tec`, `embedded`, `ssen`, `npg`, `ukpn`, `spen`, `enwl`), `key`, `source_id` (the register's own ID, such as a TEC Project ID or SSEN Unique ID) and `low_confidence`; events also carry `project_number`, `old_value` and `new_value`.
 
 ## How projects are matched
 
@@ -166,10 +166,10 @@ SSEN's register; *Fettereso BESS* and *THE WATERS BESS*). `gridline diff` links 
 project has one Gridline ID across registers. Every step runs on each rebuild:
 
 1. **Which rows.** TEC rows with Agreement Type "Embedded", and every row of NESO's Embedded
-   Register, whose transmission owner is SHET (matched to SSEN) or NGET (SSEN and NPg). The
-   other ECRs are matched once their sources are archived.
-2. **Blocking.** A pair is scored only if both rows are in the same network area (SSEN north or
-   south), have a compatible technology (an ECR row marked "other" or blank fits any), and share
+   Register, whose transmission owner is SHET (matched to SSEN), SPT (SPEN) or NGET (SSEN, NPg,
+   UKPN, ENWL and SPEN's Manweb area). NGED's register isn't a source yet.
+2. **Blocking.** A pair is scored only if both rows are in the same network area (the north of
+   Scotland, the south of Scotland, or England and Wales; SSEN and SPEN each serve two), have a compatible technology (an ECR row marked "other" or blank fits any), and share
    a GSP or a name word of 4 or more letters.
 3. **Rules.** Points for name similarity (up to 4), the same GSP (1.5), capacity within 10% (1.5)
    or 25% (0.7) and the same company (1). A different phase number (*Farm 2* and *Farm 3*) takes
@@ -272,9 +272,10 @@ not a fact.
 
 - [x] Phase 0: TEC register archive and events
 - [ ] Phase 1: the six DNO Embedded Capacity Registers (SSEN and NPg with history; UKPN, SPEN and
-  ENWL waiting for API keys; NGED deferred until its licence allows redistribution)
-- [x] Cross-register project matching: TEC and NESO's Embedded Register to SSEN and NPg
-- [ ] Planned: match the other ECRs once archived, and REPD
+  ENWL archived from November 2026; NGED deferred until its licence allows redistribution)
+- [x] Cross-register project matching: TEC and NESO's Embedded Register to SSEN, NPg, UKPN, SPEN
+  and ENWL
+- [ ] Planned: match REPD
 - [ ] Planned: REST API
 - [ ] Planned: web app with map, project history and reform view
 - [ ] Planned: delivery-risk model
@@ -307,6 +308,19 @@ Data, by source:
   Source: [Embedded Capacity Register](https://northernpowergrid.opendatasoft.com/explore/dataset/embedded-capacity-register/).
   Its export includes derived location fields: Contains OS data © Crown copyright and database
   right. Office for National Statistics licensed under the Open Government Licence v.3.0.
+- **UK Power Networks (`ukpn`):** Contains data from UK Power Networks, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source:
+  [Embedded Capacity Register 2, 1MW and above](https://ukpowernetworks.opendatasoft.com/explore/dataset/ukpn-embedded-capacity-register/).
+  Its export includes derived location fields: Contains OS data © Crown copyright and database
+  right. Office for National Statistics licensed under the Open Government Licence v.3.0.
+- **SP Energy Networks (`spen`):** Contains data from SP Energy Networks, licensed under
+  [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source:
+  [Embedded Capacity Register >1MW](https://spenergynetworks.opendatasoft.com/explore/dataset/embedded-capacity-register/).
+- **SP Electricity North West (`enwl`):** Contains data from SP Electricity North West, licensed
+  under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source:
+  [Embedded Capacity Register 2, 1MW and above](https://electricitynorthwest.opendatasoft.com/explore/dataset/enwl-embedded-capacity-register-2-1mw-and-above/).
+- For every regional register, the raw files in `archive/` are unchanged and the derived data in
+  `data/` was changed by Gridline.
 - **Matching:** `probability`, `confidence` and the `jev` method come from TypeSafe's Jev model
   (`jev-1.14.0`), a model's judgement from the register fields above, not data from any
   register. The hand labels in `reference/labels.csv` are Gridline's.

@@ -758,6 +758,31 @@ def test_rows_with_the_same_fields_share_one_answer(monkeypatch):
     assert probs == [0.6, 0.6]
 
 
+def test_spen_rows_match_on_their_side_of_the_border():
+    """SPEN's register covers south Scotland (SPT) and Manweb (NGET): a TEC row is only
+    paired with SPEN rows on its own side, told apart by the register's licence area."""
+    head = "Customer Site,Grid Supply Point,Connection Status,Already Connected Registered Capacity MW,Accepted to Connect Registered Capacity MW,Target Energisation Date,Energy Source 1,Energy Source 2,Energy Source 3,Licence Area"
+    blob = (
+        head + "\n"
+        "Glenmuir Solar,Devol Moor,Accepted to Connect,0,30,2030-01-01,Solar,,,SP Distribution Ltd\n"
+        "Glenmuir Solar,Connahs Quay,Accepted to Connect,0,30,2030-01-01,Solar,,,SP Manweb plc\n"
+    ).encode()
+    rows = parse_ecr(blob)
+    assert [r["host_to"] for r in rows] == [None, "SP Manweb"]
+    spen = [
+        {**ver("spen", f"n:{i}", **{k: r[k] for k in r if k in gridline.ROW_SCHEMA})}
+        for i, r in enumerate(rows)
+    ]
+    for host, want in (("SPT", "n:0"), ("NGET", "n:1")):
+        tec = tec_ver(
+            "Glenmuir Solar", "Devol Moor GSP", 30.0, "Scoping", plant_type="Solar"
+        )
+        tec["host_to"] = host
+        pairs = {b[1] for _, b, *_ in gridline.match([tec, *spen])[0]}
+        pairs |= {x[1][1] for x in gridline.match([tec, *spen])[1]}
+        assert pairs == {want}, host
+
+
 def test_match_quality():
     """reference/labels.csv: TEC/ECR pairs labelled by hand with the evidence. Rebuilds each
     decision from the stored fields and Jev's committed answers, and fails below the bar.
