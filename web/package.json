@@ -7,7 +7,7 @@
     "dev": "react-router dev",
     "preview": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test app/",
+    "test": "node --test \"app/**/*.test.ts\"",
     "typecheck": "react-router typegen && tsc"
   },
   "dependencies": {
