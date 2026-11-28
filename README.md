@@ -1,6 +1,7 @@
 # Gridline
 
-**A public history of Great Britain's grid connections queue, release by release.**
+**The open, linked dataset of GB grid connections, with the real queue size and realistic
+connection dates** (dates are coming next).
 
 [![daily](https://img.shields.io/github/actions/workflow/status/anwaroodin/gridline/daily.yml?label=daily&logo=github)](https://github.com/anwaroodin/gridline/actions/workflows/daily.yml)
 [![Licence: Apache-2.0](https://img.shields.io/badge/licence-Apache--2.0-blue)](LICENSE)
@@ -16,7 +17,65 @@ only shows the current state: each new release overwrites the last, and NESO kee
 Smaller projects connect to the regional networks instead, and each Distribution Network Operator
 (DNO) publishes its own Embedded Capacity Register (ECR), monthly, again overwriting the last.
 In its September 2026 "Transforming Connections Data" consultation, Ofgem said stakeholders can't get
-a complete and consistent picture of the queue. Gridline keeps the history.
+a complete and consistent picture of the queue. Gridline keeps the history, gives each project
+one ID across the national and regional registers, and from that works out how big the queue
+really is.
+
+## The real queue size
+
+How much generation and storage is waiting to connect? Add up the registers and you get about
+**740 GW**, more than the "over 700GW" NESO quoted before connections reform. That figure counts
+some projects twice. Counted properly, the queue is about **665 to 675 GW**:
+
+| Step | GW waiting |
+|---|---|
+| Every register row simply added up | 736.8 |
+| After the stage fix | 687.1 |
+| After counting each project once (possible matches too, to certain links only) | **663.4 to 674.5** |
+
+From the 26 November 2026 TEC, Embedded Register and SP Energy Networks releases, the 13 November
+2026 SSEN, Northern Powergrid and UK Power Networks releases, and the 20 October 2026 Electricity
+North West release. "Waiting" means a project has an agreement to connect but that MW
+isn't connected yet; a GW is 1,000 MW, about a third of Hinkley Point C.
+
+**The three corrections**, in plain terms:
+
+1. **The stage fix (about 50 GW).** In the TEC register a project built in stages has one row
+   per stage, and each row repeats the stages before it. Hornsea 3 is listed at 2,250 MW and
+   again at 3,000 MW; the wind farm is 3,000 MW, not 5,250. Gridline counts each staged project
+   once, at its last stage.
+2. **Counting each project once (13 to 24 GW).** A project big enough for a national agreement
+   that also connects to a regional network is on both the national list and the regional one.
+   Where the two are linked, Gridline keeps the national figure and drops the regional row. The
+   larger figure (`once_certain_mw`) drops only rows that are certainly linked; the smaller one
+   (`once_possible_mw`) also drops [possible matches](#how-projects-are-matched).
+3. **The gate split.** Since reform, Gate 2 projects have a confirmed place in the queue and
+   Gate 1 projects don't. Gridline keeps them apart instead of adding them together:
+
+| Gate | GW waiting, after the stage fix | After counting each project once |
+|---|---|---|
+| Gate 1 (no confirmed place yet) | 337.6 | 337.6 |
+| Gate 2 | 28.2 | 28.2 |
+| Blank (most likely Gate 2 agreements not yet signed; unconfirmed) | 238.2 | 238.2 |
+| Regional registers (they don't record a gate) | 83.1 | 59.5 to 70.5 |
+
+**Coverage is nearly complete.** Gridline holds the whole national queue and five of the six
+regional registers: SSEN, Northern Powergrid, UK Power Networks, SP Energy Networks and
+Electricity North West. Only NGED (the Midlands, Wales and the South West) is missing, so its
+area, and the 17 GW of national-list projects whose local network can't be placed, are still
+marked partial. Where both sides are held, 0 to 14% of each English and Welsh area's local queue
+was on two lists, and 21 to 50% in Scotland, where many regional projects are big enough to need
+a national agreement too. Every row of the table says which registers fed it (`coverage`) and
+whether one is missing (`partial`).
+
+**Month by month.** The table goes back to January 2022, but early months hold only what was
+archived then: Northern Powergrid from January 2022, SSEN from August 2023, Electricity North
+West from October 2026, and TEC, the Embedded Register, UK Power Networks and SP Energy Networks
+from November 2026, because NESO keeps no past TEC releases. A month where a
+register's latest release was too old is left out for that register rather than filled from an
+old file. Until older TEC releases are loaded, the national queue only appears in November 2026.
+
+The table is `data/queue_size.parquet` (and `.csv`); see [Data model](#data-model).
 
 ## What it does today
 
@@ -40,6 +99,8 @@ a complete and consistent picture of the queue. Gridline keeps the history.
 - **Turns the differences between releases into typed events**: a project added or withdrawn, a
   capacity change, a connection date that slipped, a status change, a gate assigned, a first
   connection.
+- **Links each project across registers** under one Gridline ID, and publishes
+  [the real queue size](#the-real-queue-size) month by month.
 
 Example output, from the test fixtures (real rows with hand edits, **not real changes**):
 
@@ -70,6 +131,7 @@ flowchart LR
     B -->|gridline diff| C[data/project_version.parquet]
     B -->|gridline diff| D[data/event.parquet]
     B -->|gridline diff| E[data/project.parquet<br/>+ project_link.parquet]
+    E --> F[data/queue_size.parquet]
 ```
 
 TEC rows are matched between releases on **Project ID + Stage**; ECR rows on the DNO's own row ID
@@ -107,6 +169,14 @@ print(
     .sort("days", descending=True)
     .head()
 )
+
+# the real queue size this month, by gate
+queue = pl.read_parquet("data/queue_size.parquet")
+print(
+    queue.filter(pl.col("month") == pl.col("month").max())
+    .group_by("gate")
+    .agg(pl.col("staged_mw", "once_certain_mw", "once_possible_mw").sum() / 1000)
+)
 ```
 
 ## Data model
@@ -119,6 +189,7 @@ print(
 | `data/project.parquet` | project, under a Gridline ID (`GL-` + 8 characters) that never changes: name, technology, MW, status, gate and date from its TEC row if it has one, else its newest register row |
 | `data/project_link.parquet` | register row (`register` + `key`) and the project it belongs to, with `method` (`id`: its own row or a shared official ID; `rule`, `jev` or `override`: matched to a TEC project), `confidence` (Jev's P(same)) and `evidence` |
 | `data/possible_match.parquet` | a TEC project and an ECR row that may be the same project but aren't linked, with Jev's `probability` (empty when Jev wasn't asked) and the evidence |
+| `data/queue_size.parquet` | month, technology, area, connection and gate: the MW waiting, simply added up, after the stage fix, and counted once (low and high), with the registers that fed it |
 | `archive/project_ids.csv` (committed) | the ID ledger: every register row ever seen and the ID it was given, so rebuilds keep IDs. Two projects that merge keep the older ID; the other is kept as `merged_into` |
 
 Every output is also written as CSV beside the Parquet file (`data/event.csv`, ...).
@@ -142,6 +213,19 @@ Columns of the project tables:
 | | `register`, `key`, `other_project_id` | the DNO row and the project it is in now |
 | | `probability` | Jev's P(same project); empty when Jev wasn't asked |
 | | `evidence` | as in `project_link` |
+| `queue_size` | `month` | first day of the month; each register as it stood at the month's end, or at its newest release for the current month |
+| | `technology` | `solar`, `onshore wind`, `offshore wind`, `battery`, `gas`, `nuclear`, `hydro`, `pumped hydro`, `hydrogen`, `marine`, `bio and waste`, `demand`, `other`, or `hybrid` for a site with more than one |
+| | `area` | where it connects: North or South Scotland, a regional network's area (from the GSP), England and Wales transmission, or England and Wales with the local network not known |
+| | `connection` | `national grid` for a TEC row connected straight to transmission; `local network` for a TEC Embedded agreement, the Embedded Register and the regional lists |
+| | `gate` | `1`, `2`, `blank` (a national row with no gate yet) or `regional` (the regional registers don't record one) |
+| | `rows` | register rows with MW waiting |
+| | `naive_mw` | MW with an agreement but not connected, every row simply added up |
+| | `staged_mw` | the same with each staged TEC project counted once, at its last stage |
+| | `once_certain_mw`, `once_possible_mw` | the same without regional rows certainly linked to a national project (the larger figure), and also without possible matches (the smaller). The national figure is kept |
+| | `coverage`, `partial` | the registers that fed this area this month, and whether one it needs is missing (national grid rows need only `tec`) |
+
+The build stops if a queue total is negative or out of order, if more is taken off an area than
+its regional registers hold, or if a register has no rows in its own area.
 
 | Event | Meaning |
 |---|---|
@@ -275,10 +359,12 @@ not a fact.
   ENWL archived from November 2026; NGED deferred until its licence allows redistribution)
 - [x] Cross-register project matching: TEC and NESO's Embedded Register to SSEN, NPg, UKPN, SPEN
   and ENWL
+- [x] The real queue size, month by month (partial until all six regional registers are in)
+- [ ] Next: older TEC releases (January 2021 onwards), so the national queue has a history
+- [ ] Next: a realistic connection date per project, as a range, with its tested accuracy
 - [ ] Planned: match REPD
-- [ ] Planned: REST API
-- [ ] Planned: web app with map, project history and reform view
-- [ ] Planned: delivery-risk model
+- [ ] Planned: free GB map of the queue over time
+- [ ] Planned: free read-only API
 
 ## Contributing
 
