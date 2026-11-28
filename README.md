@@ -142,7 +142,9 @@ one-to-one (no Project ID, or a key repeated within one release) are kept and fl
 
 ## Quick start
 
-Requires [uv](https://docs.astral.sh/uv/).
+To use the data without running anything, download today's tables (Parquet and CSV) from the
+[`data` Release](https://github.com/anwaroodin/gridline/releases/tag/data). The daily Action
+replaces them after each rebuild. To build them yourself you need [uv](https://docs.astral.sh/uv/).
 
 ```sh
 git clone https://github.com/anwaroodin/gridline && cd gridline

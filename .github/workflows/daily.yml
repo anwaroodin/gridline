@@ -46,8 +46,39 @@ jobs:
           git add archive/project_ids.csv
           git diff --quiet --cached || git commit -m "archive: project IDs and matches $(date -u +%F)"
           git pull --rebase && git push
-      - run: uv run --locked gridline check # fail loudly if a source has no new release for too long
-      - if: steps.fetch.outcome == 'failure'
+      # today's tables replace yesterday's on the "data" Release, the download link
+      - name: Publish the data files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data >/dev/null 2>&1 ||
+            gh release create data --latest=false --title "Gridline data" \
+              --notes "The project tables, rebuilt every day. Column notes are in the README."
+          gh release upload data data/*.parquet data/*.csv --clobber
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      # the site is rebuilt from today's data and served from Cloudflare; without the two
+      # secrets it is built but not deployed
+      - name: Build and deploy the site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          uv run --locked gridline site
+          npm --prefix web ci
+          npm --prefix web run build
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
+            echo "::notice::CLOUDFLARE_API_TOKEN or CLOUDFLARE_ACCOUNT_ID is not set, so the site was not deployed"
+          else
+            npm --prefix web run deploy
+          fi
+      # these two run even when a step above failed, so a stale source is still reported
+      - if: always()
+        run: uv run --locked gridline check # fail loudly if a source has no new release for too long
+      - if: always() && steps.fetch.outcome == 'failure'
         run: |
           echo "::error::gridline fetch failed for at least one source; see the fetch step"
           exit 1
