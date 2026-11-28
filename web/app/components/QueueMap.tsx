@@ -1,8 +1,8 @@
 // GB drawn as NESO's 14 DNO licence areas, merged into the queue's areas and shaded by the
 // MW waiting. Plain SVG baked into the page: it shows before any script loads.
-import shapes from "./areas.json";
-import { gwRange } from "./format";
-import { areaOf, type Totals, type View } from "./queue";
+import shapes from "~/areas.json";
+import { gwRange } from "~/lib/format";
+import { areaOf, type Totals, type View } from "~/lib/queue";
 
 type Area = Totals & { partial: boolean };
 
