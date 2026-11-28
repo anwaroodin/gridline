@@ -74,8 +74,10 @@ jobs:
           else
             npm --prefix web run deploy
           fi
-      - run: uv run --locked gridline check # fail loudly if a source has no new release for too long
-      - if: steps.fetch.outcome == 'failure'
+      # these two run even when a step above failed, so a stale source is still reported
+      - if: always()
+        run: uv run --locked gridline check # fail loudly if a source has no new release for too long
+      - if: always() && steps.fetch.outcome == 'failure'
         run: |
           echo "::error::gridline fetch failed for at least one source; see the fetch step"
           exit 1
