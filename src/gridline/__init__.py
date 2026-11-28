@@ -95,9 +95,15 @@ ECR_COLS = {
     "ecrid": "project_id",  # NPg CSV
     "unique site identifier": "project_id",  # NPg workbooks from May 2026, same IDs
     "export mpan msid": "mpan",  # the export meter: links a row renamed between releases
+    "licence area": "licence",
 }
 # no ID column in the XLSX history; archive() still refuses a release that loses IDs
-ECR_REQUIRED = set(ECR_COLS.values()) - {"customer_name", "project_id", "mpan"}
+ECR_REQUIRED = set(ECR_COLS.values()) - {
+    "customer_name",
+    "project_id",
+    "mpan",
+    "licence",
+}
 # the template's many spellings of "no value", after norm()
 MISSING = {
     "",
@@ -323,8 +329,12 @@ def parse_ecr(blob: bytes) -> list[dict]:
         r = {k: None if norm(v) in MISSING else v for k, v in r.items()}
         sources = [r.pop("plant_type"), r.pop("source_2"), r.pop("source_3")]
         accepted = parse_num(r.pop("mw_accepted"))
+        # SPEN's one register covers two licence areas, and its GSP names can't always tell
+        # them apart: host_to records the Manweb rows (Merseyside, Cheshire, North Wales)
+        manweb = "manweb" in norm(r.pop("licence"))
         row = {**dict.fromkeys(ROW_SCHEMA), **r}
         row["plant_type"] = ";".join(filter(None, sources)) or None
+        row["host_to"] = "SP Manweb" if manweb else None
         # spellings differ by DNO and by row ("ACCEPTED TO CONNECT", "Accepted To Connect")
         row["status"] = r["status"] and r["status"].lower()
         # SSEN's CSV rounds MW to 3 dp and its workbook doesn't: round both, or the
@@ -1169,9 +1179,13 @@ POSSIBLE_SCHEMA = {
     "probability": pl.Float64,  # Jev's P(same project); empty when Jev wasn't asked
     "evidence": pl.String,
 }
-# DNO registers by transmission area: SHET is north of Scotland, NGET England and Wales.
-# ponytail: SPT (south Scotland) waits for SPEN's register
-AREA = {"SHET": ("ssen",), "NGET": ("ssen", "npg")}
+# DNO registers by transmission area: SHET is north of Scotland, SPT south of Scotland, NGET
+# England and Wales. ponytail: NGED joins NGET once it is a source
+AREA = {
+    "SHET": ("ssen",),
+    "SPT": ("spen",),
+    "NGET": ("ssen", "npg", "ukpn", "enwl", "spen"),
+}
 # words that say nothing about which project a name means
 NAME_STOP = set(
     "ltd limited plc llp the and of at on land farm farms solar pv park parks bess battery "  # noqa: SIM905
@@ -1324,6 +1338,9 @@ def blocked(t: dict, e: dict) -> bool:
     if e["register"] == "ssen" and g.endswith(
         ("_1", "_6") if t["host"] == "SHET" else "_P"
     ):
+        return False
+    # so does SPEN: south of Scotland, and Manweb in England and Wales
+    if e["register"] == "spen" and (e["host"] == "SP Manweb") != (t["host"] == "NGET"):
         return False
     if site_gsp(t["site"]) == g:
         return True
