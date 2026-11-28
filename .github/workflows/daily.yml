@@ -46,6 +46,14 @@ jobs:
           git add archive/project_ids.csv
           git diff --quiet --cached || git commit -m "archive: project IDs and matches $(date -u +%F)"
           git pull --rebase && git push
+      # today's tables replace yesterday's on the "data" Release, the download link
+      - name: Publish the data files
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view data >/dev/null 2>&1 ||
+            gh release create data --latest=false --title "Gridline data"               --notes "The project tables, rebuilt every day. Column notes are in the README."
+          gh release upload data data/*.parquet data/*.csv --clobber
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24

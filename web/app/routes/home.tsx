@@ -355,7 +355,8 @@ function HowItWorks() {
     },
     {
       title: "Publish openly",
-      text: "The dataset is rebuilt every day from the archived releases. This site is generated from the same files.",
+      text: "The dataset is rebuilt every day and free to download. This site is generated from the same files.",
+      link: { to: "https://github.com/anwaroodin/gridline/releases/tag/data", text: "Download the data" },
     },
   ];
   return (
@@ -370,7 +371,9 @@ function HowItWorks() {
               {i + 1}
             </span>
             <h3>{s.title}</h3>
-            <p>{s.text}</p>
+            <p>
+              {s.text} {s.link && <a href={s.link.to}>{s.link.text}</a>}
+            </p>
           </li>
         ))}
       </ol>
