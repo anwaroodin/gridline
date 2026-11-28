@@ -52,7 +52,8 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release view data >/dev/null 2>&1 ||
-            gh release create data --latest=false --title "Gridline data"               --notes "The project tables, rebuilt every day. Column notes are in the README."
+            gh release create data --latest=false --title "Gridline data" \
+              --notes "The project tables, rebuilt every day. Column notes are in the README."
           gh release upload data data/*.parquet data/*.csv --clobber
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
