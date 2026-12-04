@@ -1,2 +1,3 @@
 snapshot_id,source,fetched_at,published,sha256,raw_path,rows
 2751123b6732,https://electricitynorthwest.opendatasoft.com/api/explore/v2.1/catalog/datasets/enwl-embedded-capacity-register-2-1mw-and-above/exports/csv?delimiter=%2C,2026-11-28T03:24:40.342080,2026-10-20,2751123b67327e80ccdea28ff94321bbde8764f0510a24527a8c9cb869db891c,archive/enwl/2751123b67327e80ccdea28ff94321bbde8764f0510a24527a8c9cb869db891c.csv,568
+b9a905212435,https://electricitynorthwest.opendatasoft.com/api/explore/v2.1/catalog/datasets/enwl-embedded-capacity-register-2-1mw-and-above/exports/csv?delimiter=%2C,2026-12-04T15:14:37.862144,2026-12-04,b9a9052124357403846c0450f5f2ecf736fd8902c94eeabce959d1804fd893a0,archive/enwl/b9a9052124357403846c0450f5f2ecf736fd8902c94eeabce959d1804fd893a0.csv,566
