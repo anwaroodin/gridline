@@ -1,6 +1,7 @@
 // "Where projects are waiting": the network switch, month slider, map and area bars. The
 // gate section below it follows the same month and network.
 import { useState } from "react";
+import { Link } from "react-router";
 
 import { Gates } from "~/components/Gates";
 import { TechIcon } from "~/components/icons";
@@ -156,9 +157,16 @@ export function Explorer({ rows: all, latest }: { rows: Row[]; latest: string })
                         </li>
                       ))}
                     </ul>
+                    <p>
+                      <Link to={`/projects?area=${encodeURIComponent(selected)}`}>
+                        List the projects in {selected}
+                      </Link>
+                    </p>
                   </div>
                 ) : (
-                  <p className="hint">Select an area to break it down by technology.</p>
+                  <p className="hint">
+                    Select an area to break it down by technology and list its projects.
+                  </p>
                 )}
               </div>
             </div>

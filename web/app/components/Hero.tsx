@@ -1,6 +1,6 @@
 // The opening: what the queue is, three facts, and the step chart from the lists as
 // published to each project counted once.
-import { Link } from "react-router";
+import { Form, Link } from "react-router";
 
 import { Scene } from "~/components/icons";
 import { day, gw, gwRange, monthName } from "~/lib/format";
@@ -48,6 +48,15 @@ export function Hero({ d }: { d: HeroData }) {
           them, and thousands are waiting. The official lists overlap, so adding them up
           overstates the queue. Gridline links the lists and counts each project once.
         </p>
+        <Form className="searchbox" method="get" action="/projects" role="search">
+          <label>
+            <span className="sr-only">Find a project</span>
+            <input type="search" name="q" placeholder="Find a project by name or developer" />
+          </label>
+          <button type="submit" className="button primary">
+            Search
+          </button>
+        </Form>
         <Scene />
         <dl className="facts">
           <div>
