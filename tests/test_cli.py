@@ -217,7 +217,7 @@ def test_embedded_register(tmp_path, monkeypatch, offline):
 def test_site_lists_possible_matches_both_ways(tmp_path, monkeypatch):
     from gridline.archive import SNAP_SCHEMA
     from gridline.history import EVENT_SCHEMA, VERSION_SCHEMA
-    from gridline.matching import POSSIBLE_SCHEMA
+    from gridline.matching import POSSIBLE_SCHEMA, REPD_SCHEMA
     from gridline.projects import LINK_SCHEMA, PROJECT_SCHEMA
     from gridline.queue import QUEUE_SCHEMA
 
@@ -231,6 +231,7 @@ def test_site_lists_possible_matches_both_ways(tmp_path, monkeypatch):
         ("event", EVENT_SCHEMA, []),
         ("source_snapshot", snap, []),
         ("queue_size", QUEUE_SCHEMA, []),
+        ("repd_link", REPD_SCHEMA, []),
         (
             "possible_match",
             POSSIBLE_SCHEMA,

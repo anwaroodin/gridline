@@ -284,3 +284,42 @@ def test_match_quality():
     assert precision >= 0.97
     assert review >= 0.90
     assert blocking >= 0.85
+
+
+def test_repd_links_by_name_size_and_country():
+    from gridline.matching import REPD_COMMON, match_repd
+
+    def proj(pid, name, mw, area="SSEN southern England", plant="Solar"):
+        p = {"project_id": pid, "plant_type": plant, "mw_total": mw, "area": area}
+        return p, ver("ssen", pid, project_name=name)
+
+    def rec(ref, name, mw, country="England", plant="Solar Photovoltaics"):
+        return {
+            "project_id": ref,
+            "project_name": name,
+            "plant_type": plant,
+            "mw_total": mw,
+            "country": country,
+        } | dict.fromkeys(("status", "under_construction", "operational", "x", "y"))
+
+    projects = [
+        proj("A", "HATHERDEN FARM - PV", 40.0),
+        proj("B", "Ysgellog", 4.6),  # REPD has "Ysgellog 2": another phase
+        proj(
+            "C", "Kildrummy Wind Farm", 18.4, "North Scotland", "Wind"
+        ),  # wrong country
+        proj("D", "Pilsworth Landfill Site", 3.0),  # shares only a common word
+        proj("E", "Spriggs Farm", 20.0),  # REPD's is 50 MW: too far apart
+    ]
+    repd = [
+        rec("1", "Hatherden Farm", 36.0),
+        rec("2", "Ysgellog 2 Wind Farm", 4.6),
+        rec("3", "Kildrummy Windfarm", 18.4, "England", "Wind Onshore"),
+        rec("4", "Kibblesworth Landfill Site", 3.0),
+        rec("5", "Spriggs Farm", 50.0),
+    ]
+    # "landfill" in more than REPD_COMMON names stops it being distinctive
+    repd += [rec(str(10 + i), f"Site {i} Landfill", 1.0) for i in range(REPD_COMMON)]
+    ids = {("ssen", p["project_id"]): p["project_id"] for p, _ in projects}
+    links = match_repd([p for p, _ in projects], [v for _, v in projects], ids, repd)
+    assert [(r["project_id"], r["ref_id"]) for r in links] == [("A", "1")]
