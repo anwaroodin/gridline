@@ -155,6 +155,9 @@ def parse_tec(blob: bytes) -> list[dict]:
         for c in NUM:
             r[c] = parse_num(r[c])
         r["effective_from"] = parse_date(r["effective_from"])
+        # the 1 Dec 2026 release wrote stages as "1.00": the same stage, so the same key
+        if r["stage"]:
+            r["stage"] = re.sub(r"^(\d+)\.0+$", r"\1", r["stage"])
         rows.append(r)
     return rows
 
