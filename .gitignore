@@ -227,3 +227,4 @@ data/
 .preview/
 web/data/
 web/public/data/
+!web/app/lib/

@@ -24,3 +24,14 @@ export const day = (iso: string) =>
 
 export const sum = <T>(rows: T[], f: (r: T) => number) =>
   rows.reduce((s, r) => s + f(r), 0);
+
+/** "2033-10-31" -> "Oct 2033": a date to connect, which is never more precise than that. */
+export const due = (iso: string) =>
+  new Date(`${iso}T00:00:00Z`).toLocaleDateString("en-GB", {
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+/** "accepted to connect" -> "Accepted to connect". */
+export const label = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
