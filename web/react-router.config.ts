@@ -4,5 +4,5 @@ import type { Config } from "@react-router/dev/config";
 // project pages fetch web/public/data/*.json in the browser.
 export default {
   ssr: false,
-  prerender: ["/", "/projects", "/method"],
+  prerender: ["/", "/projects", "/project", "/method"],
 } satisfies Config;
