@@ -84,6 +84,31 @@ export default function Method({ loaderData }: Route.ComponentProps) {
         level.
       </p>
 
+      <h2>Project pages</h2>
+      <p>
+        Each project page lists every row of the project on every list, how each row was
+        linked, and what changed from one release to the next.
+      </p>
+      <ul>
+        <li>
+          <strong>Probably.</strong> Older regional files (SSEN before October 2026, Northern
+          Powergrid before May 2026) have no row IDs, so Gridline matched rows between
+          releases by name, place and size. Changes seen that way are marked "probably". A
+          row that drops off and returns is shown once, as a possible matching gap.
+        </li>
+        <li>
+          <strong>Date to connect has passed.</strong> The project still has capacity waiting,
+          and a date on its list is earlier than that list's newest release. Lists are often
+          slow to update these dates, so it means the published date is out of date, not that
+          the project has failed.
+        </li>
+        <li>
+          <strong>History starts</strong> on 19 November 2026 for the national TEC list,
+          August 2023 for SSEN and January 2022 for Northern Powergrid. NESO doesn't publish
+          older TEC releases.
+        </li>
+      </ul>
+
       <h2>Credits</h2>
       <ul>
         {[...new Set(Object.values(SOURCES).map((s) => s.credit))].map((c) => (
