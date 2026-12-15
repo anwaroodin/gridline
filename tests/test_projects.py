@@ -37,3 +37,19 @@ def test_project_ids_are_stable():
         minted, [(("tec", "B|"), ("ssen", "S2|"), "rule", 0.9, "")], ledger2
     )
     assert moved["ssen", "S2|"] == moved["tec", "B|"] != moved["tec", "A|"]
+
+
+def test_id_minted_in_a_split_survives_the_next_build():
+    # two rows first given the same ID split apart: the newer one gets a fresh ID that only
+    # its merged_into records, and the next build must still know that ID
+    a, b = ("ssen", "S|"), ("embedded", "E|")
+    minted = {a: date(2024, 1, 1), b: date(2026, 11, 26)}
+    ledger = [
+        {"project_id": "GL-OLD", "register": r, "key": k, "minted": minted[r, k]}
+        | {"merged_into": "", "method": "", "confidence": ""}
+        for r, k in minted
+    ]
+    split, _, ledger2 = assign_ids(minted, [], ledger, {b})
+    assert split[a] == "GL-OLD" != split[b]
+    assert assign_ids(minted, [], ledger2, {b})[0] == split
+    assert assign_ids(minted, [], ledger2)[0] == split

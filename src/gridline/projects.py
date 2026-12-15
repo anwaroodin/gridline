@@ -84,9 +84,12 @@ def assign_ids(
     the row that had the ID first keeps it; the rest take back their own first ID or a new one."""
     old = {(r["register"], r["key"]): r for r in ledger}
     now = lambda r: r["merged_into"] or r["project_id"]
-    born = {}  # ID -> the date it was minted
+    # ID -> the date it was minted. An ID minted when a project split is no row's first ID,
+    # only the `merged_into` of the rows that took it, so count both.
+    born = {}
     for r in old.values():
-        born[r["project_id"]] = min(born.get(r["project_id"], r["minted"]), r["minted"])
+        for pid in (r["project_id"], now(r)):
+            born[pid] = min(born.get(pid, r["minted"]), r["minted"])
     parent = {k: k for k in minted}
 
     def root(k):
