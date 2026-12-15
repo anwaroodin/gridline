@@ -1,5 +1,7 @@
 """The `gridline` command: each subcommand, and the build that writes data/."""
 
+import json
+import shutil
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -14,6 +16,23 @@ from gridline.queue import QUEUE_SCHEMA, queue_size
 from gridline.sources import SOURCES
 
 SITE = Path("web/data")  # the JSON the website is built from, gitignored
+# JSON the browser fetches: the search index and each project's detail, in 32 files by
+# the ID's first character, so a project page loads one file of about 45 kB gzipped
+SHARDS = Path("web/public/data")
+SEARCH = [
+    "project_id",
+    "name",
+    "developer",
+    "technology",
+    "mw_total",
+    "status",
+    "gate",
+    "effective_from",
+    "area",
+    "registers",
+    "live",
+    "overdue",
+]
 
 
 def save(name: str, rows: list | pl.DataFrame, schema: dict) -> None:
@@ -51,8 +70,12 @@ def diff() -> None:
         versions += [{**x, "register": name} for x in v]
     if not all_snaps:
         sys.exit("no snapshots yet, run `gridline fetch` first")
+    releases = defaultdict(list)
+    for s in pl.concat(all_snaps).iter_rows(named=True):
+        releases[s["register"]].append(s["published"])
     edges, possible, apart, counts = match(versions)
-    project, links, ids = projects(versions, edges, apart)
+    newest = {r: max(ds) for r, ds in releases.items()}
+    project, links, ids = projects(versions, edges, apart, newest)
     print("matching:", ", ".join(f"{v} {k}" for k, v in counts.items()))
     # a link kept from an earlier build can put both rows in one project already
     rows = [
@@ -63,9 +86,6 @@ def diff() -> None:
     save("possible_match", rows, POSSIBLE_SCHEMA)
     save("project", project, PROJECT_SCHEMA)
     save("project_link", links, LINK_SCHEMA)
-    releases = defaultdict(list)
-    for s in pl.concat(all_snaps).iter_rows(named=True):
-        releases[s["register"]].append(s["published"])
     queue = queue_size(versions, ids, possible, releases)
     save("queue_size", queue, QUEUE_SCHEMA)
     now = [r for r in queue if r["month"] == queue[-1]["month"]]
@@ -89,8 +109,8 @@ def diff() -> None:
 
 def site() -> None:
     """data/*.parquet -> the JSON the website is built from: the queue table, each
-    project with its register rows, versions and events, and every register release, so
-    a figure on the site can name the release it came from."""
+    project with its register rows, versions, events and possible matches, and every
+    register release, so a figure on the site can name the release it came from."""
 
     def load(name: str) -> pl.DataFrame:
         path = DATA / f"{name}.parquet"
@@ -113,15 +133,49 @@ def site() -> None:
         projects = projects.join(nested, on="project_id", how="left")
         empty = pl.lit([], dtype=projects.schema[field])
         projects = projects.with_columns(pl.col(field).fill_null(empty))
+    # possible matches both ways round: "may be the same project as <other>"
+    pm = load("possible_match")
+    names = projects.select(other=pl.col("project_id"), other_name=pl.col("name"))
+    possible = (
+        pl.concat(
+            [
+                pm.select("project_id", other="other_project_id", p="probability"),
+                pm.select(
+                    project_id="other_project_id", other="project_id", p="probability"
+                ),
+            ]
+        )
+        .group_by("project_id", "other")
+        .agg(pl.col("p").max().alias("probability"))
+        .join(names, on="other")
+        .sort("probability", "other", descending=[True, False])
+        .group_by("project_id", maintain_order=True)
+        .agg(pl.struct(pl.exclude("project_id")).alias("possible"))
+    )
+    projects = projects.join(possible, on="project_id", how="left")
+    empty = pl.lit([], dtype=projects.schema["possible"])
+    projects = projects.with_columns(pl.col("possible").fill_null(empty))
     releases = load("source_snapshot").select("register", "snapshot_id", "published")
     SITE.mkdir(parents=True, exist_ok=True)
     for name, df in (
         ("queue", load("queue_size")),
-        ("projects", projects.sort("project_id")),
         ("releases", releases.sort("register", "published")),
     ):
         df.write_json(SITE / f"{name}.json")
         print(f"wrote {SITE / name}.json ({df.height} rows)")
+    projects = projects.sort("project_id")
+    shutil.rmtree(SHARDS, ignore_errors=True)  # a shard no longer made must not linger
+    (SHARDS / "projects").mkdir(parents=True)
+    # the index as rows of values, columns named once: a third of the size as objects
+    index = {"columns": SEARCH, "rows": projects.select(SEARCH).rows()}
+    (SHARDS / "search.json").write_text(
+        json.dumps(index, default=str, separators=(",", ":")), encoding="utf-8"
+    )
+    print(f"wrote {SHARDS / 'search.json'} ({projects.height} rows)")
+    shards = projects.with_columns(shard=pl.col("project_id").str.slice(3, 1))
+    for (shard,), df in shards.group_by("shard"):
+        df.drop("shard").write_json(SHARDS / "projects" / f"{shard}.json")
+    print(f"wrote {shards['shard'].n_unique()} files in {SHARDS / 'projects'}")
 
 
 def main() -> None:

@@ -2,7 +2,9 @@
 
 from datetime import date
 
-from gridline.projects import assign_ids
+from helpers import ver
+
+from gridline.projects import assign_ids, projects
 
 
 def test_project_ids_are_stable():
@@ -53,3 +55,23 @@ def test_id_minted_in_a_split_survives_the_next_build():
     assert split[a] == "GL-OLD" != split[b]
     assert assign_ids(minted, [], ledger2, {b})[0] == split
     assert assign_ids(minted, [], ledger2)[0] == split
+
+
+def test_overdue_counts_every_stage(tmp_path, monkeypatch):
+    # Bilbo Farm: stage 1 due Jun 2024 and still being built, stage 2 due 2033
+    monkeypatch.chdir(tmp_path)
+    stage = lambda n, due, connected: ver(
+        "tec",
+        f"X|{n}",
+        project_id="X",
+        stage=str(n),
+        mw_total=25.0 * n,
+        mw_connected=connected,
+        effective_from=due,
+    )
+    newest = {"tec": date(2026, 12, 7)}
+    late = [stage(1, date(2024, 6, 1), 0.0), stage(2, date(2033, 10, 31), 0.0)]
+    (p,), _, _ = projects(late, newest=newest)
+    assert p["overdue"] and p["members"] == 2
+    built = [stage(1, date(2024, 6, 1), 25.0), stage(2, date(2033, 10, 31), 0.0)]
+    assert not projects(built, newest=newest)[0][0]["overdue"]

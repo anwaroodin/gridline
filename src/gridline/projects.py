@@ -10,6 +10,7 @@ import polars as pl
 
 from gridline.archive import ARCHIVE
 from gridline.history import lineages
+from gridline.queue import area, technology, waiting
 from gridline.reference import gsp, site_gsp
 from gridline.sources import TRANSMISSION
 
@@ -31,6 +32,9 @@ PROJECT_SCHEMA = {
     "project_id": pl.String,
     "name": pl.String,
     "plant_type": pl.String,
+    "technology": pl.String,  # one clean label, as the queue table uses
+    "developer": pl.String,  # the customer named on the register
+    "area": pl.String,  # the queue table's area
     "mw_total": pl.Float64,
     "status": pl.String,
     "gate": pl.String,
@@ -41,6 +45,8 @@ PROJECT_SCHEMA = {
     "members": pl.Int64,
     "first_seen": pl.Date,
     "live": pl.Boolean,  # some row of it is in its register's newest release
+    # still waiting, and its date to connect is before its register's newest release
+    "overdue": pl.Boolean,
 }
 LINK_SCHEMA = {
     "project_id": pl.String,
@@ -184,12 +190,17 @@ def write_ledger(rows: list[dict]) -> None:
 
 
 def projects(
-    versions: list[dict], edges: list[tuple] = (), apart: set = frozenset()
+    versions: list[dict],
+    edges: list[tuple] = (),
+    apart: set = frozenset(),
+    newest: dict[str, date] | None = None,
 ) -> tuple[list, list, dict]:
     """(project rows, project_link rows, {(register, key): project ID}) for every register
     row in `versions`. Rows of one register with the same official ID (a TEC Project ID with
-    several stages) are one project; `edges` link rows across registers. Reads and rewrites
-    the ledger."""
+    several stages) are one project; `edges` link rows across registers. `newest`: each
+    register's newest release, which a project's date to connect is overdue against.
+    Reads and rewrites the ledger."""
+    newest = newest or {}
     lineage = lineages(versions)
     minted = {k: vs[0]["valid_from"] for k, vs in lineage.items()}
     by_id = defaultdict(list)
@@ -218,7 +229,7 @@ def projects(
     for pid, ks in sorted(members.items()):
         last = {k: lineage[k][-1] for k in ks}
         # the transmission row first, else the row still live, seen most recently
-        best = max(
+        order = sorted(
             ks,
             key=lambda k: (
                 k[0] in TRANSMISSION,
@@ -226,13 +237,25 @@ def projects(
                 last[k]["valid_from"],
                 k,
             ),
+            reverse=True,
         )
+        best = order[0]
         b = last[best]
         out.append(
             {
                 "project_id": pid,
                 "name": b["project_name"],
                 "plant_type": b["plant_type"],
+                "technology": technology(b["plant_type"]),
+                "developer": next(
+                    (
+                        last[k]["customer_name"]
+                        for k in order
+                        if last[k]["customer_name"]
+                    ),
+                    None,
+                ),
+                "area": area(b),
                 "mw_total": b["mw_total"],
                 "status": b["status"],
                 "gate": b["gate"],
@@ -255,6 +278,17 @@ def projects(
                 "members": len(ks),
                 "first_seen": min(minted[k] for k in ks),
                 "live": any(v["valid_to"] is None for v in last.values()),
+                # any stage of it on that list: a built-out stage 2 must not hide a
+                # stage 1 that is years late
+                "overdue": any(
+                    k[0] == best[0]
+                    and last[k]["valid_to"] is None
+                    and waiting(last[k]) > 0
+                    and last[k]["effective_from"] is not None
+                    and k[0] in newest
+                    and last[k]["effective_from"] < newest[k[0]]
+                    for k in ks
+                ),
             }
         )
     return out, links, ids

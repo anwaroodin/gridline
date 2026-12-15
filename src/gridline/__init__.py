@@ -15,7 +15,8 @@ low_confidence.
 data/queue_size.parquet is the real queue size: MW waiting by month, technology, area and gate,
 simply added up, with each staged TEC project counted once, and with regional rows that repeat
 a national project taken off (once_certain_mw: certain links; once_possible_mw: possible matches
-too). `site` turns data/*.parquet into web/data/*.json for the website.
+too). `site` turns data/*.parquet into the JSON the website is built from (web/data/)
+and fetches (web/public/data/: a search index, and each project's detail in 32 files).
 
 Modules, each importing only from the ones above it:
   parse      one release's bytes -> rows
@@ -25,8 +26,8 @@ Modules, each importing only from the ones above it:
   history    how each row changed between releases
   jev        Jev's saved answers
   matching   which regional rows are a national project
-  projects   rows grouped into projects with lasting IDs
   queue      the real queue size by month
+  projects   rows grouped into projects with lasting IDs
   cli        the `gridline` command and the build
 """
 

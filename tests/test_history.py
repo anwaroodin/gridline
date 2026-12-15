@@ -96,6 +96,12 @@ def test_stage_split_stays_one_project():
     assert [(e["event_type"], e["old_value"], e["new_value"]) for e in events] == [
         ("stage_split", f"{pid}|", f"{pid}|1;{pid}|2")
     ]
+    # the 1 Dec 2026 release wrote stages as "1.00": the same rows, so no events
+    later = FIX.joinpath("tec-stage-split-23-november-2026.csv").read_bytes()
+    padded = later.replace(b",1,1365,", b",1.00,1365,").replace(b",2,0,", b",2.00,0,")
+    assert padded != later
+    d3 = date(2026, 12, 1)
+    assert build(snaps + [("s3", d3, parse_tec(padded))])[0] == events
     # a lone rename (blank -> "1") is not a split: still withdrawn + added
     d1, d2 = date(2026, 11, 19), date(2026, 12, 1)
     a = [row(project_id="X", stage=None)]

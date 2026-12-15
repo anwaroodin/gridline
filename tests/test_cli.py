@@ -91,19 +91,36 @@ def test_ssen_ecr(tmp_path, monkeypatch, offline):
     links = pl.read_parquet("data/project_link.parquet")
     assert links.height == pl.read_parquet("data/project.parquet").height == 13
     assert set(ev["project_id"]) <= set(links["project_id"])
+    # SSEN0703 was due 30 Sep 2026 and still waits on 13 Nov: overdue. SSEN0001 is connected
+    project = pl.read_parquet("data/project.parquet")
+    by = {p["source_ids"]: p for p in project.iter_rows(named=True)}
+    p = by["ssen:SSEN0703"]
+    assert (p["overdue"], p["technology"]) == (True, "onshore wind")
+    assert p["area"] and p["developer"] is None  # customer names blanked in the fixture
+    assert not by["ssen:SSEN0001"]["overdue"]
     ledger = Path("archive/project_ids.csv").read_text()
     diff()
     assert Path("archive/project_ids.csv").read_text() == ledger
     assert pl.read_parquet("data/project_link.parquet").equals(links)
     assert Path("data/event.csv").exists()
 
-    # the website's JSON: every project, each with its rows and events nested
+    # the website's JSON: every project in exactly one file, with its rows and events
+    # nested, and in the search index once
     cli.site()
     site = {
         f.stem: json.loads(f.read_text(encoding="utf-8"))
         for f in Path("web/data").glob("*.json")
     }
+    site["projects"] = []
+    for f in Path("web/public/data/projects").glob("*.json"):
+        shard = json.loads(f.read_text(encoding="utf-8"))
+        assert {p["project_id"][3] for p in shard} == {f.stem}
+        site["projects"] += shard
+    assert len(site["projects"]) == len(links["project_id"].unique())
     assert {p["project_id"] for p in site["projects"]} == set(links["project_id"])
+    index = json.loads(Path("web/public/data/search.json").read_text(encoding="utf-8"))
+    assert sorted(r[0] for r in index["rows"]) == sorted(set(links["project_id"]))
+    assert index["columns"][0] == "project_id" and "overdue" in index["columns"]
     assert sum(len(p["rows"]) for p in site["projects"]) == links.height
     assert sum(len(p["events"]) for p in site["projects"]) == ev.height
     gone = next(p for p in site["projects"] if "SSEN0737" in p["source_ids"])
@@ -195,3 +212,43 @@ def test_embedded_register(tmp_path, monkeypatch, offline):
     assert linked(match([clynelish, ssen])[0]) == [
         (clynelish["key"], "n:CLYNELISH MUIR BESS", "rule")
     ]
+
+
+def test_site_lists_possible_matches_both_ways(tmp_path, monkeypatch):
+    from gridline.archive import SNAP_SCHEMA
+    from gridline.history import EVENT_SCHEMA, VERSION_SCHEMA
+    from gridline.matching import POSSIBLE_SCHEMA
+    from gridline.projects import LINK_SCHEMA, PROJECT_SCHEMA
+    from gridline.queue import QUEUE_SCHEMA
+
+    monkeypatch.chdir(tmp_path)
+    Path("data").mkdir()
+    snap = {**SNAP_SCHEMA, "register": pl.String}
+    for name, schema, rows in (
+        ("project", PROJECT_SCHEMA, None),
+        ("project_link", LINK_SCHEMA, []),
+        ("project_version", VERSION_SCHEMA, []),
+        ("event", EVENT_SCHEMA, []),
+        ("source_snapshot", snap, []),
+        ("queue_size", QUEUE_SCHEMA, []),
+        (
+            "possible_match",
+            POSSIBLE_SCHEMA,
+            [{"project_id": "GL-B", "other_project_id": "GL-A", "probability": 0.7}],
+        ),
+    ):
+        if rows is None:  # three projects
+            rows = [{"project_id": f"GL-{x}", "name": x} for x in "ABC"]
+        pl.DataFrame(rows, schema=schema).write_parquet(f"data/{name}.parquet")
+    cli.site()
+    site = [
+        p
+        for f in Path("web/public/data/projects").glob("*.json")
+        for p in json.loads(f.read_text(encoding="utf-8"))
+    ]
+    possible = {p["project_id"]: p["possible"] for p in site}
+    assert possible == {
+        "GL-A": [{"other": "GL-B", "probability": 0.7, "other_name": "B"}],
+        "GL-B": [{"other": "GL-A", "probability": 0.7, "other_name": "A"}],
+        "GL-C": [],
+    }

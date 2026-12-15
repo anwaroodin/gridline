@@ -44,5 +44,6 @@ export async function registers(): Promise<
   }));
 }
 
-/** How many projects Gridline tracks. */
-export const projectCount = async () => (await load<unknown[]>("projects")).length;
+/** How many projects Gridline tracks: the search index, which the browser also fetches. */
+export const projectCount = async () =>
+  JSON.parse(await readFile("public/data/search.json", "utf-8")).rows.length as number;

@@ -153,7 +153,7 @@ uv run gridline fetch   # archive each source's current release (skips ones alre
 uv run gridline fetch ssen   # or just some sources
 uv run gridline diff    # rebuild data/*.parquet from the whole archive
 uv run gridline check   # exit non-zero if a source has had no new release for too long
-uv run gridline site    # write web/data/*.json, the files the website is built from
+uv run gridline site    # write the JSON the website is built from and fetches
 uv run pytest
 ```
 
@@ -221,11 +221,14 @@ Columns of the project tables:
 |---|---|---|
 | `project` | `project_id` | Gridline ID, `GL-` + 8 characters |
 | | `name`, `plant_type`, `mw_total`, `status`, `gate`, `effective_from` | from the project's TEC or Embedded Register row if it has one, else its newest DNO row |
+| | `technology`, `area` | one clean technology label and the area, as the queue table uses them |
+| | `developer` | the customer named on that row, else on another of its rows |
 | | `gsp_id` | GSP ID from `reference/gsp.csv`, or the cleaned site name |
 | | `registers`, `source_ids` | the registers it appears in, and their own IDs as `register:ID`; both `;`-separated |
 | | `members` | how many register rows belong to it |
 | | `first_seen` | publication date of the first release any of its rows appears in |
 | | `live` | one of its rows is in its register's newest release |
+| | `overdue` | a row of it on the same list as the row above is still waiting, and its date to connect is before that list's newest release |
 | `project_link` | `project_id`, `register`, `key`, `source_id` | which project a register row belongs to |
 | | `method` | `id` (the row itself, or a shared official ID), `rule`, `jev` or `override` |
 | | `confidence` | Jev's P(same project) for a matched row; empty for `id`, and for `rule` when Jev wasn't asked |
