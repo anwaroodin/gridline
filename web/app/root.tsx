@@ -41,6 +41,7 @@ export function Layout({ children }: { children: React.ReactNode }) {
               <NavLink to="/" end>
                 The queue
               </NavLink>
+              <NavLink to="/projects">Projects</NavLink>
               <NavLink to="/method">
                 <span className="wide">Data and method</span>
                 <span className="narrow">Method</span>
