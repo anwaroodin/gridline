@@ -147,3 +147,7 @@ export function how(l: Link): string {
   const sure = l.confidence === null ? "" : `, ${Math.round(l.confidence * 100)}% likely`;
   return `Matched by name, place and size${sure}`;
 }
+
+// The match notes in plain words: a saved model answer reads as an automatic check
+export const evidence = (s: string) =>
+  s.replace(/Jev P\(same\) (\d(?:\.\d+)?)/g, (_, p) => `automatic check ${Math.round(+p * 100)}%`);

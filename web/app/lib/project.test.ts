@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { changeLog, describe, how, lanes, shard, type Event, type Project } from "./project.ts";
+import { changeLog, describe, evidence, how, lanes, shard, type Event, type Project } from "./project.ts";
 
 const ev = (o: Partial<Event>): Event => ({
   register: "ssen",
@@ -62,4 +62,12 @@ test("lanes place each period between the first release and the end", () => {
     ls.map((l) => l.bars.map((b) => [round(b.from), round(b.to)])),
     [[[0, 0.5]], [[0.5, 1]]],
   );
+});
+
+test("saved model answers read as an automatic check", () => {
+  assert.equal(
+    evidence("rules 7.0 (name 1.00; same GSP); Jev P(same) 0.84"),
+    "rules 7.0 (name 1.00; same GSP); automatic check 84%",
+  );
+  assert.equal(evidence("rules 9.0 (name 1.00)"), "rules 9.0 (name 1.00)");
 });

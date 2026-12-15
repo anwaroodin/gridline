@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
 import { day, due, label } from "~/lib/format";
-import { changeLog, how, lanes, shard, type Project } from "~/lib/project";
+import { changeLog, evidence, how, lanes, shard, type Project } from "~/lib/project";
 import { LISTS } from "~/lib/search";
 import { useJson } from "~/lib/useJson";
 
@@ -138,7 +138,7 @@ function Detail({ p }: { p: Project }) {
                   </td>
                   <td>
                     {how(row)}
-                    {row.method !== "id" && row.evidence && <small>{row.evidence}</small>}
+                    {row.method !== "id" && row.evidence && <small>{evidence(row.evidence)}</small>}
                   </td>
                 </tr>
               );
