@@ -890,3 +890,106 @@ td.num {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+/* one project */
+.crumb {
+  font-size: 14px;
+  margin: 0 0 8px;
+}
+.mono {
+  font-family: ui-monospace, "IBM Plex Mono", monospace;
+  font-size: 0.9em;
+}
+.project small {
+  display: block;
+  font-size: 13px;
+  color: var(--text-2);
+}
+.flag {
+  max-width: 44em;
+  padding: 12px 16px;
+  border-left: 4px solid #b45309;
+  background: color-mix(in oklab, #f59e0b 12%, var(--bg));
+  color: var(--text) !important;
+}
+.facts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px 32px;
+  margin: 24px 0 0;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+}
+.facts-grid dt {
+  font-size: 14px;
+  color: var(--text-2);
+}
+.facts-grid dd {
+  margin: 2px 0 0;
+  font-weight: 500;
+}
+.timeline {
+  margin: 16px 0;
+}
+.lane {
+  display: grid;
+  grid-template-columns: 170px 1fr;
+  gap: 12px;
+  align-items: center;
+  margin: 6px 0;
+  font-size: 14px;
+}
+@media (max-width: 600px) {
+  .lane {
+    grid-template-columns: 100px 1fr;
+  }
+}
+.lane-track {
+  position: relative;
+  height: 20px;
+  background: var(--surface);
+  border-radius: 4px;
+}
+.seg {
+  position: absolute;
+  top: 3px;
+  height: 14px;
+  border-radius: 3px;
+  background: var(--accent);
+}
+.seg.probable {
+  background: color-mix(in oklab, var(--accent) 35%, var(--bg));
+}
+.axis .lane-track {
+  background: none;
+  height: 18px;
+  color: var(--text-2);
+  font-size: 12px;
+}
+.axis .lane-track span {
+  position: absolute;
+  top: 0;
+}
+.log {
+  list-style: none;
+  padding: 0;
+  margin: 16px 0;
+}
+.log li {
+  display: grid;
+  grid-template-columns: 110px 170px 1fr;
+  gap: 12px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 15px;
+}
+@media (max-width: 600px) {
+  .log li {
+    grid-template-columns: 1fr;
+    gap: 0;
+  }
+}
+.probably {
+  color: var(--text-2) !important;
+  font-weight: 500;
+}
