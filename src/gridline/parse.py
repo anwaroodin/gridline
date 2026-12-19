@@ -75,6 +75,24 @@ MISSING = {
     "to be confirmed",
     "redacted",
 }
+# The government's Renewable Energy Planning Database (REPD): renewable and storage projects
+# of 150 kW and over through planning, with the date each became operational and where it is
+# (British National Grid metres). Not a connection list: it is matched to projects, not
+# counted in the queue.
+REPD_COLS = {
+    "ref id": "project_id",
+    "site name": "project_name",
+    "operator or applicant": "customer_name",
+    "technology type": "plant_type",
+    "installed capacity mwelec": "mw_total",
+    "development status short": "status",
+    "country": "country",
+    "under construction": "under_construction",
+    "operational": "operational",
+    "x coordinate": "x",
+    "y coordinate": "y",
+}
+REPD_REQUIRED = set(REPD_COLS.values())
 ROW_SCHEMA = {
     "project_name": pl.String,
     "customer_name": pl.String,
@@ -216,6 +234,21 @@ def parse_ecr(blob: bytes) -> list[dict]:
                 r"-(1MW|50KW)-.*", "", row["project_id"], flags=re.IGNORECASE
             )
         rows.append(row)
+    return rows
+
+
+def parse_repd(blob: bytes) -> list[dict]:
+    """Parse one REPD CSV edition. Raises ValueError if a required column is missing."""
+    rows = []
+    for r in read_rows(
+        blob, REPD_COLS, REPD_REQUIRED, "Renewable Energy Planning Database"
+    ):
+        for c in ("mw_total", "x", "y"):
+            r[c] = parse_num(r[c])
+        for c in ("under_construction", "operational"):
+            r[c] = parse_date(r[c])
+        r["country"] = r["country"] and r["country"].strip()
+        rows.append(r)
     return rows
 
 

@@ -69,6 +69,9 @@ for f in sorted(fc["features"], key=lambda f: f["properties"]["Name"]):
     p = f["properties"]
     areas.append({"code": p["Name"], "name": p["Area"], "dno": p["DNO_Full"], "d": d})
 out = {
+    # the SVG's origin in BNG metres, so a point (easting, northing) can be placed on it
+    "left": round(left),
+    "top": round(top),
     "width": round((max(xs) - left) / SCALE),
     "height": round((top - min(ys)) / SCALE),
     "areas": areas,

@@ -44,6 +44,18 @@ export type Project = Hit & {
   versions: Version[];
   events: Event[];
   possible: { other: string; other_name: string | null; probability: number | null }[];
+  repd: Repd[]; // its record in the government's planning database, if found
+};
+export type Repd = {
+  ref_id: string;
+  name: string | null;
+  status: string | null;
+  under_construction: string | null;
+  operational: string | null; // the date it began operating
+  x: number | null; // British National Grid metres
+  y: number | null;
+  similarity: number;
+  evidence: string;
 };
 
 /** The file a project's detail is in. */
