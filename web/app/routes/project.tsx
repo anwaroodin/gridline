@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 
+import { Locator } from "~/components/Locator";
 import { day, due, label } from "~/lib/format";
 import { changeLog, evidence, how, lanes, shard, type Project } from "~/lib/project";
 import { LISTS } from "~/lib/search";
@@ -210,6 +211,38 @@ function Detail({ p }: { p: Project }) {
           Gridline matched rows by name, place and size between releases.
         </p>
       )}
+
+      {p.repd?.map((r) => (
+        <section key={r.ref_id}>
+          <h2>Planning database</h2>
+          <div className="repd">
+            <div>
+              <p>
+                The government's Renewable Energy Planning Database lists it as{" "}
+                <strong>{r.name ?? r.ref_id}</strong> (ref {r.ref_id}), matched by name, size
+                and country.
+              </p>
+              <dl className="facts-grid">
+                {(
+                  [
+                    ["Planning status", r.status ?? "Not given"],
+                    ["Building started", r.under_construction ? day(r.under_construction) : "Not recorded"],
+                    ["Operating since", r.operational ? day(r.operational) : "Not recorded"],
+                  ] as const
+                ).map(([k, v]) => (
+                  <div key={k}>
+                    <dt>{k}</dt>
+                    <dd>{v}</dd>
+                  </div>
+                ))}
+              </dl>
+            </div>
+            {r.x !== null && r.y !== null && (
+              <Locator x={r.x} y={r.y} label={`Where ${r.name ?? "it"} is in Great Britain`} />
+            )}
+          </div>
+        </section>
+      ))}
 
       {p.possible.length > 0 && (
         <>

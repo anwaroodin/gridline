@@ -10,7 +10,7 @@ import polars as pl
 
 from gridline.archive import DATA, SNAP_SCHEMA, backfill, check, fetch, manifest, raw
 from gridline.history import EVENT_SCHEMA, VERSION_SCHEMA, build
-from gridline.matching import POSSIBLE_SCHEMA, match
+from gridline.matching import POSSIBLE_SCHEMA, REPD_SCHEMA, match, match_repd
 from gridline.projects import LINK_SCHEMA, PROJECT_SCHEMA, projects
 from gridline.queue import QUEUE_SCHEMA, queue_size
 from gridline.sources import SOURCES
@@ -51,12 +51,16 @@ def save(name: str, rows: list | pl.DataFrame, schema: dict) -> None:
 def diff() -> None:
     """Rebuild data/*.parquet from every source's archive; `register` names the source."""
     all_snaps, events, versions = [], [], []
+    repd = []
     for name, src in SOURCES.items():
         snaps = manifest(name)
         if snaps is None:
             continue
         snaps = snaps.sort("published", "fetched_at")
         all_snaps.append(snaps.with_columns(register=pl.lit(name)))
+        if src.get("reference"):  # REPD: its newest edition is matched, not queued
+            repd = src["parse"](raw(snaps.row(-1, named=True)))
+            continue
         snapshots = [
             (
                 s["snapshot_id"],
@@ -86,6 +90,9 @@ def diff() -> None:
     save("possible_match", rows, POSSIBLE_SCHEMA)
     save("project", project, PROJECT_SCHEMA)
     save("project_link", links, LINK_SCHEMA)
+    repd_links = match_repd(project, versions, ids, repd)
+    print(f"matching: {len(repd_links)} projects linked to REPD")
+    save("repd_link", repd_links, REPD_SCHEMA)
     queue = queue_size(versions, ids, possible, releases)
     save("queue_size", queue, QUEUE_SCHEMA)
     now = [r for r in queue if r["month"] == queue[-1]["month"]]
@@ -109,8 +116,9 @@ def diff() -> None:
 
 def site() -> None:
     """data/*.parquet -> the JSON the website is built from: the queue table, each
-    project with its register rows, versions, events and possible matches, and every
-    register release, so a figure on the site can name the release it came from."""
+    project with its register rows, versions, events, possible matches and REPD record,
+    and every register release, so a figure on the site can name the release it came
+    from."""
 
     def load(name: str) -> pl.DataFrame:
         path = DATA / f"{name}.parquet"
@@ -123,6 +131,7 @@ def site() -> None:
         ("project_link", "rows", ["register", "key"]),
         ("project_version", "versions", ["valid_from", "register", "key"]),
         ("event", "events", ["published", "register", "key"]),
+        ("repd_link", "repd", ["ref_id"]),
     ):
         nested = (
             load(name)

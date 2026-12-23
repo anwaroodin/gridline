@@ -91,6 +91,7 @@ The table is `data/queue_size.parquet` (and `.csv`); see [Data model](#data-mode
   | `ukpn` | UK Power Networks Embedded Capacity Register, 1 MW and above | monthly, needs `UKPN_API_KEY` |
   | `spen` | SP Energy Networks Embedded Capacity Register, over 1 MW | monthly, needs `SPEN_API_KEY` |
   | `enwl` | SP Electricity North West Embedded Capacity Register, 1 MW and above | monthly, needs `ENWL_API_KEY` |
+  | `repd` | DESNZ [Renewable Energy Planning Database](https://www.gov.uk/government/publications/renewable-energy-planning-database-quarterly-extract): renewable and storage projects through planning, with the date each became operational and its location. Not a connection list: matched to projects, not counted in the queue. GOV.UK replaces the file each quarter, so history starts with the first edition archived | quarterly |
 
   The last three need a free account on each network's data portal. Put the API key in `.env`
   or the named environment variable (a repository secret for the daily Action); without it the source is
@@ -210,6 +211,7 @@ serving it costs nothing. An unknown address gets a 404 status and a "not found"
 | `data/project.parquet` | project, under a Gridline ID (`GL-` + 8 characters) that never changes: name, technology, MW, status, gate and date from its TEC row if it has one, else its newest register row |
 | `data/project_link.parquet` | register row (`register` + `key`) and the project it belongs to, with `method` (`id`: its own row or a shared official ID; `rule`, `jev` or `override`: matched to a TEC project), `confidence` (Jev's P(same)) and `evidence` |
 | `data/possible_match.parquet` | a TEC project and an ECR row that may be the same project but aren't linked, with Jev's `probability` (empty when Jev wasn't asked) and the evidence |
+| `data/repd_link.parquet` | project linked to an REPD record: its REPD `ref_id`, name, planning `status`, `under_construction` and `operational` dates, location (`x`, `y`, British National Grid metres) and the name `similarity` behind the link |
 | `data/queue_size.parquet` | month, technology, area, connection and gate: the MW waiting, simply added up, after the stage fix, and counted once (low and high), with the registers that fed it |
 | `archive/project_ids.csv` (committed) | the ID ledger: every register row ever seen and the ID it was given, so rebuilds keep IDs. Two projects that merge keep the older ID; the other is kept as `merged_into` |
 
@@ -333,6 +335,18 @@ evidence. A test rebuilds every decision from it and fails if, among pairs not m
 The labels are one person's judgement from public fields. A possible match is a lead to check,
 not a fact.
 
+### REPD
+
+Each project is also looked up in the newest REPD edition, for the date it became operational
+and where it is. A record is linked when it has the same technology and country, a name at least
+85% alike (with the same phase numbers, and sharing a word that at most 20 REPD names use, so
+"Grange Farm" or "Landfill Site" alone is not enough) and a capacity within 50% (REPD gives
+installed capacity, the lists give export capacity). Each record and each project is linked at
+most once, and a project with two near-equal candidates is left unlinked. On the 7 Dec 2026
+build 861 projects are linked, 480 with an operational date; 48 of a random 50 were clearly the
+same site on a hand check and 2 plausible. There is no distance check yet: the regional lists
+carry coordinates that aren't parsed.
+
 ## Data and archive
 
 - Raw releases live in [`archive/<source>/`](archive/), committed to this repository. The registers
@@ -432,6 +446,10 @@ Data, by source:
 - **SP Electricity North West (`enwl`):** Contains data from SP Electricity North West, licensed
   under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Source:
   [Embedded Capacity Register 2, 1MW and above](https://electricitynorthwest.opendatasoft.com/explore/dataset/enwl-embedded-capacity-register-2-1mw-and-above/).
+- **Renewable Energy Planning Database (`repd`):** Contains public sector information licensed
+  under the [Open Government Licence v3.0](https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/).
+  Source: [Renewable Energy Planning Database: quarterly extract](https://www.gov.uk/government/publications/renewable-energy-planning-database-quarterly-extract),
+  Department for Energy Security and Net Zero.
 - For every regional register, the raw files in `archive/` are unchanged and the derived data in
   `data/` was changed by Gridline.
 - **Matching:** `probability`, `confidence` and the `jev` method come from TypeSafe's Jev model

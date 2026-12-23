@@ -81,3 +81,40 @@ def test_ssen_xlsx_matches_csv():
     xlsx = parse_ecr((FIX / "ssen-ecr-1mw-13-november-2026.xlsx").read_bytes())
     csv_ = parse_ecr((FIX / "ssen-ecr-1mw-13-november-2026.csv").read_bytes())
     assert [{**r, "project_id": None} for r in csv_] == xlsx
+
+
+def test_repd(tmp_path, monkeypatch, offline):
+    """REPD's CSV is cp1252, dates dd/mm/yyyy; it is found as a GOV.UK attachment."""
+    from gridline.parse import parse_repd
+    from gridline.sources import REPD
+
+    head = (
+        "Old Ref ID,Ref ID,Operator (or Applicant),Site Name,Technology Type,"
+        "Installed Capacity (MWelec),Development Status (short),Country,"
+        "Under Construction,Operational,X-coordinate,Y-coordinate"
+    )
+    row = "N00053B,1,RWE,Ffestiniog – Upper,Pumped Storage,360,Operational,Wales ,,01/01/1963,267000,345000"
+    blob = f"{head}\r\n{row}\r\n".encode("cp1252")
+    (r,) = parse_repd(blob)
+    assert (r["project_id"], r["project_name"], r["country"], r["mw_total"]) == (
+        "1",
+        "Ffestiniog – Upper",
+        "Wales",
+        360.0,
+    )
+    assert r["operational"] == date(1963, 1, 1) and r["under_construction"] is None
+    assert (r["x"], r["y"]) == (267000.0, 345000.0)
+    with pytest.raises(ValueError, match="operational"):
+        parse_repd(blob.replace(b"Operational,X", b"Live,X"))
+    page = {
+        "public_updated_at": "2026-11-13T12:00:02+00:00",
+        "details": {
+            "attachments": [{"url": "https://x/r.xlsx"}, {"url": "https://x/r.csv"}]
+        },
+    }
+    offline(
+        lambda u, h=None: {REPD: json.dumps(page).encode(), "https://x/r.csv": blob}[u]
+    )
+    monkeypatch.chdir(tmp_path)
+    fetch(["repd"])
+    assert manifest("repd")["published"].to_list() == [date(2026, 11, 13)]

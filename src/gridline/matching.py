@@ -315,3 +315,94 @@ def match(versions: list[dict]) -> tuple[list[tuple], list[tuple], set, dict]:
         ),
     }
     return edges, possible, {b for x in apart for b in x}, counts
+
+
+# REPD (the government's planning database) to projects: the operational date and location
+REPD_SCHEMA = {
+    "project_id": pl.String,
+    "ref_id": pl.String,  # REPD's Ref ID
+    "name": pl.String,
+    "status": pl.String,  # REPD's development status
+    "under_construction": pl.Date,
+    "operational": pl.Date,
+    "x": pl.Float64,  # British National Grid metres
+    "y": pl.Float64,
+    "similarity": pl.Float64,  # name likeness, 0-1
+    "evidence": pl.String,
+}
+SCOTLAND = {"North Scotland", "South Scotland"}
+# a name word in more REPD names than this says little about which site is meant ("Grange
+# Farm", "Landfill Site"): a link needs a rarer word in common
+REPD_COMMON = 20
+
+
+def match_repd(project: list[dict], versions: list[dict], ids: dict, repd: list[dict]):
+    """REPD records linked to projects, one to one: the same technology and country; a name
+    at least 85% alike (against any of the project's names on any list), with the same
+    phase numbers and a word in common that at most REPD_COMMON REPD names use; and MW
+    within 50% (REPD gives installed capacity, the lists give capacity to export). The best
+    pair is taken first; a project with two candidates within 0.05 of each other is left
+    unlinked.
+    ponytail: name, size and country only; add distance once the lists' coordinates are
+    parsed (the ECRs carry them)."""
+    names = defaultdict(set)
+    for v in versions:
+        if v["project_name"]:
+            names[ids[v["register"], v["key"]]].add(match_name(v["project_name"]))
+    by_word = defaultdict(list)
+    for i, r in enumerate(repd):
+        for w in set(match_name(r["project_name"]).split()):
+            by_word[w].append(i)
+    words = lambda n: {
+        w for w in n.split() if len(w) >= 4 and len(by_word.get(w, ())) <= REPD_COMMON
+    }
+    pairs = []
+    for p in project:
+        country = {"Scotland"} if p["area"] in SCOTLAND else {"England", "Wales"}
+        if p["area"] == "Offshore":
+            country |= {"Scotland"}
+        seen = {i for n in names[p["project_id"]] for w in words(n) for i in by_word[w]}
+        found = []
+        for i in seen:
+            r = repd[i]
+            if r["country"] not in country or not techs(p["plant_type"]) & techs(
+                r["plant_type"]
+            ):
+                continue
+            if not mw_within(p["mw_total"], r["mw_total"], 0.5):
+                continue
+            theirs = match_name(r["project_name"])
+            sim = max(
+                (
+                    similar(n, theirs)
+                    for n in names[p["project_id"]]
+                    if name_numbers(n) == name_numbers(theirs)
+                ),
+                default=0.0,
+            )
+            if sim >= 0.85:
+                found.append((sim, i))
+        found.sort(reverse=True)
+        if found and (len(found) == 1 or found[0][0] - found[1][0] >= 0.05):
+            pairs.append((*found[0], p["project_id"]))
+    out, taken = [], set()
+    for sim, i, pid in sorted(pairs, reverse=True):
+        if i in taken:
+            continue
+        taken.add(i)
+        r = repd[i]
+        out.append(
+            {
+                "project_id": pid,
+                "ref_id": r["project_id"],
+                "name": r["project_name"],
+                "status": r["status"],
+                "under_construction": r["under_construction"],
+                "operational": r["operational"],
+                "x": r["x"],
+                "y": r["y"],
+                "similarity": round(sim, 2),
+                "evidence": f"name {sim:.2f}; same technology and country; MW within 50%",
+            }
+        )
+    return sorted(out, key=lambda r: r["project_id"])

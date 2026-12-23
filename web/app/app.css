@@ -993,3 +993,27 @@ td.num {
   color: var(--text-2) !important;
   font-weight: 500;
 }
+.repd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 160px;
+  gap: 24px;
+  align-items: start;
+  max-width: 760px;
+}
+.locator {
+  width: 160px;
+  height: auto;
+}
+.locator-land {
+  fill: var(--map-empty);
+  stroke: var(--edge);
+  stroke-width: 2;
+}
+.locator-halo {
+  fill: color-mix(in oklab, var(--accent) 25%, transparent);
+}
+.locator-dot {
+  fill: var(--accent);
+  stroke: var(--bg);
+  stroke-width: 3;
+}

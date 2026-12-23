@@ -57,6 +57,15 @@ export const SOURCES: Record<
     licence: "CC BY 4.0",
     licenceUrl: "https://creativecommons.org/licenses/by/4.0/",
   },
+  repd: {
+    name: "Renewable Energy Planning Database (REPD)",
+    url: "https://www.gov.uk/government/publications/renewable-energy-planning-database-quarterly-extract",
+    credit:
+      "Contains public sector information licensed under the Open Government Licence v3.0 (Renewable Energy Planning Database, Department for Energy Security and Net Zero)",
+    licence: "Open Government Licence v3.0",
+    licenceUrl:
+      "https://www.nationalarchives.gov.uk/doc/open-government-licence/version/3/",
+  },
 };
 
 // The map's shapes: NESO's DNO licence areas, simplified by web/scripts/areas.py

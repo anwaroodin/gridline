@@ -9,7 +9,7 @@ import urllib.request
 from datetime import date, datetime
 from pathlib import Path
 
-from gridline.parse import parse_ecr, parse_tec
+from gridline.parse import parse_ecr, parse_repd, parse_tec
 
 CKAN = "https://api.neso.energy/api/3/action/package_show?id=transmission-entry-capacity-tec-register"
 # embedded projects in Scotland with a transmission agreement, in the TEC format; none are in TEC
@@ -21,6 +21,7 @@ NPG = "https://northernpowergrid.opendatasoft.com/api/explore/v2.1/catalog/datas
 UKPN = "https://ukpowernetworks.opendatasoft.com/api/explore/v2.1/catalog/datasets/ukpn-embedded-capacity-register"
 SPEN = "https://spenergynetworks.opendatasoft.com/api/explore/v2.1/catalog/datasets/embedded-capacity-register"
 ENWL = "https://electricitynorthwest.opendatasoft.com/api/explore/v2.1/catalog/datasets/enwl-embedded-capacity-register-2-1mw-and-above"
+REPD = "https://www.gov.uk/api/content/government/publications/renewable-energy-planning-database-quarterly-extract"
 # transmission-side registers: a project's name and status come from these first
 TRANSMISSION = ("tec", "embedded")
 
@@ -95,6 +96,18 @@ def opendatasoft(dataset: str, key: str | None = None) -> list[tuple[str, date]]
     ]
 
 
+def govuk_csv(api: str) -> list[tuple[str, date]]:
+    """The CSV attached to a GOV.UK publication, dated by the page's last update. GOV.UK
+    replaces the file each quarter, so only the current edition can be fetched."""
+    page = json.loads(http(api))
+    csvs = [
+        a["url"] for a in page["details"]["attachments"] if a["url"].endswith(".csv")
+    ]
+    if len(csvs) != 1:
+        sys.exit(f"{api}: expected one CSV attachment, found {len(csvs)}")
+    return [(csvs[0], date.fromisoformat(page["public_updated_at"][:10]))]
+
+
 # name -> how to find its releases (oldest first), parse them, and when it is stale
 SOURCES = {
     "tec": {
@@ -137,6 +150,14 @@ SOURCES = {
         "parse": parse_ecr,
         "stale_days": 45,
         "gone": "removed_from_register",
+    },
+    # not a connection list: archived like one, then matched to projects (operational dates,
+    # locations) instead of counted in the queue
+    "repd": {
+        "find": lambda: govuk_csv(REPD),
+        "parse": parse_repd,
+        "stale_days": 120,  # quarterly
+        "reference": True,
     },
     "enwl": {  # SP Electricity North West
         "find": lambda: opendatasoft(ENWL, "ENWL_API_KEY"),

@@ -72,7 +72,8 @@ export function Layout({ children }: { children: React.ReactNode }) {
               Contains data from the National Energy System Operator (NESO), published under
               the NESO Open Data Licence. Regional data from SSEN Distribution, Northern
               Powergrid, UK Power Networks, SP Energy Networks and SP Electricity North West, each
-              under its own licence. <Link to="/method">Full credits</Link>.
+              under its own licence. Contains public sector information licensed under the Open
+              Government Licence v3.0. <Link to="/method">Full credits</Link>.
             </p>
             <p>
               Open source on <a href="https://github.com/anwaroodin/gridline">GitHub</a>, under
